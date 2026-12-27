@@ -81,7 +81,7 @@
   input, select { font-family: inherit; }
 
   .app-header {
-    padding: 22px 20px 14px;
+    padding: max(22px, env(safe-area-inset-top)) 20px 14px;
     display: flex; justify-content: space-between; align-items: flex-start;
   }
   .app-header .date { font-size: 13px; color: var(--text-faint); letter-spacing: .01em; margin-bottom: 2px; }
@@ -342,6 +342,7 @@
   </div>
   <div style="display:flex; gap:8px;">
     <button class="theme-toggle" id="export-btn" aria-label="Export data" title="Export my data">⬇</button>
+    <button class="theme-toggle" id="import-btn" aria-label="Import data" title="Import transactions or balances">⬆</button>
     <button class="theme-toggle" id="theme-toggle" aria-label="Toggle theme">◐</button>
     <button class="theme-toggle" id="logout-btn" aria-label="Sign out" title="Sign out">⏻</button>
   </div>
@@ -372,6 +373,22 @@
       </div>
     </div>
 
+    <h2 class="section-title">Your numbers</h2>
+    <div class="card">
+          <div class="row">
+            <span style="font-size:14px;color:var(--text-dim);">Emergency fund</span>
+            <span id="num-ef" style="font-weight:600; text-align:right;">—</span>
+          </div>
+          <div class="row">
+            <span style="font-size:14px;color:var(--text-dim);">FIRE number</span>
+            <span id="num-fire" style="font-weight:600; text-align:right;">—</span>
+          </div>
+          <div class="row">
+            <span style="font-size:14px;color:var(--text-dim);">Retire at</span>
+            <span id="num-age" style="font-weight:600; text-align:right;">—</span>
+          </div>
+    </div>
+
     <div style="display:flex; align-items:center; justify-content:space-between; margin-top:22px;">
       <button class="icon-btn" id="home-month-prev" style="font-size:20px;">‹</button>
       <h2 class="section-title" style="margin:0; padding-top:0;" id="home-month-label">—</h2>
@@ -397,10 +414,28 @@
             <span style="font-size:14px;color:var(--text-dim);">Left unallocated</span>
             <span id="home-leftover" style="font-weight:600;">—</span>
           </div>
+        </div>
+      </div>
+      <div>
+        <h2 class="section-title">Savings rate</h2>
+        <div class="card">
           <div class="row">
-            <span style="font-size:14px;color:var(--text-dim);">Savings rate</span>
-            <span id="home-savings-rate" style="font-weight:600;">—</span>
+            <span style="font-size:14px;color:var(--text-dim);">This month</span>
+            <span id="rate-month" style="font-weight:600; text-align:right;">—</span>
           </div>
+          <div class="row">
+            <span style="font-size:14px;color:var(--text-dim);">This month with 401(k)</span>
+            <span id="rate-month-k" style="font-weight:600; text-align:right;">—</span>
+          </div>
+          <div class="row">
+            <span style="font-size:14px;color:var(--text-dim);">This year</span>
+            <span id="rate-year" style="font-weight:600; text-align:right;">—</span>
+          </div>
+          <div class="row">
+            <span style="font-size:14px;color:var(--text-dim);">This year with 401(k)</span>
+            <span id="rate-year-k" style="font-weight:600; text-align:right;">—</span>
+          </div>
+          <div class="sub-line">Saved or invested ÷ paychecks and other income</div>
         </div>
       </div>
       <div>
@@ -446,6 +481,7 @@
 
   <!-- BUDGET -->
   <section class="view" id="view-budget">
+    <div class="sub-line" id="budget-month-note" style="margin:0 0 10px;"></div>
     <div class="card accent-teal">
       <div class="card-label">Unallocated each month</div>
       <div class="big-number" id="budget-leftover">—</div>
@@ -489,7 +525,7 @@
       <div class="chart-wrap"><canvas id="mom-chart"></canvas></div>
     </div>
 
-    <h2 class="section-title">Year to date</h2>
+    <h2 class="section-title">Year totals</h2>
     <div class="card">
       <div class="row">
         <span style="font-size:14px;color:var(--text-dim);">Income</span>
@@ -634,11 +670,20 @@
       <div class="field-label">Safe withdrawal rate (%)</div>
       <input type="number" class="text-input" id="goal-withdrawal" step="0.1">
 
-      <div class="field-label">Expected annual return (%)</div>
+      <div class="field-label">Expected annual return after inflation (%)</div>
       <input type="number" class="text-input" id="goal-return" step="0.1">
 
       <div class="field-label">Monthly investing (all accounts)</div>
       <input type="number" class="text-input" id="goal-monthly">
+
+      <div class="field-label">Monthly expenses today (for emergency fund)</div>
+      <input type="number" class="text-input" id="goal-expenses">
+
+      <div class="field-label">401(k) contribution per month</div>
+      <input type="number" class="text-input" id="goal-k401">
+
+      <div class="field-label">Birth month (for retirement age)</div>
+      <input type="month" class="text-input" id="goal-birth">
 
       <button class="btn btn-secondary" id="goal-save-btn">Update</button>
     </div>
@@ -705,7 +750,10 @@ const fbStore = getFirestore(fbApp);
     const dt = d ? new Date(d + "T00:00:00") : new Date();
     return dt.getFullYear() + "-" + String(dt.getMonth()+1).padStart(2,"0");
   };
-  const todayISO = () => new Date().toISOString().slice(0,10);
+  const todayISO = () => {
+    const d = new Date();
+    return d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2,"0") + "-" + String(d.getDate()).padStart(2,"0");
+  };
   const uid = () => Math.random().toString(36).slice(2,10) + Date.now().toString(36);
 
   // ---------- Default seed data (blank — every account starts empty) ----------
@@ -721,9 +769,12 @@ const fbStore = getFirestore(fbApp);
     reimbSources: { items: [] },
     goal: {
       spending: 0,
-      withdrawal: 4,
-      returnRate: 7,
-      monthly: 0
+      withdrawal: 3.5,
+      returnRate: 5,
+      monthly: 0,
+      monthlyExpenses: 0,
+      k401: 0,
+      birthMonth: ""
     },
     transactions: {}, // keyed by month -> array
     cardBenefits: { cards: [], entries: [] }
@@ -751,7 +802,8 @@ const fbStore = getFirestore(fbApp);
     try {
       const ref = doc(fbStore, "users", currentUser.uid, "app", name);
       await setDoc(ref, data);
-    } catch(e) { console.error(e); }
+      return true;
+    } catch(e) { console.error(e); return false; }
   }
 
   async function loadAll() {
@@ -828,26 +880,36 @@ const fbStore = getFirestore(fbApp);
     return { assets, liabilities, net: assets - liabilities };
   }
 
+  function isCash(a) {
+    if (a.category && a.category !== "Other") return a.category === "Cash";
+    const nm = a.name.toLowerCase();
+    if (/thrift|tsp|401|roth|ira\b/.test(nm)) return false;
+    return /hysa|cash|checking|savings/.test(nm);
+  }
+
+  function isRealEstate(a) {
+    return a.category === "Real Estate" || /duplex|real estate/.test(a.name.toLowerCase());
+  }
+
+  function cashTotal() {
+    return (state.networthAccounts.items || [])
+      .filter(a => a.type === "asset" && isCash(a))
+      .reduce((s,a) => s + (Number(a.value)||0), 0);
+  }
+
   function investableTotal() {
-    // For FIRE purposes: exclude real estate & cash (real estate illiquid/leveraged; cash is reserve, not FI-producing)
-    const items = state.networthAccounts.items || [];
-    let total = 0;
-    items.forEach(a => {
-      if (a.type === "asset") {
-        const nm = a.name.toLowerCase();
-        if (nm.includes("duplex") || nm.includes("real estate") || nm.includes("hysa") || nm.includes("cash")) return;
-        total += Number(a.value)||0;
-      }
-    });
-    return total;
+    // For FIRE purposes: exclude real estate and cash
+    return (state.networthAccounts.items || [])
+      .filter(a => a.type === "asset" && !isCash(a) && !isRealEstate(a))
+      .reduce((s,a) => s + (Number(a.value)||0), 0);
   }
 
   // ---------- FIRE math ----------
   function fireProjection() {
-    const fiNumber = (Number(state.goal.spending)||0) / ((Number(state.goal.withdrawal)||4)/100);
+    const fiNumber = (Number(state.goal.spending)||0) / ((Number(state.goal.withdrawal)||3.5)/100);
     const P = investableTotal();
     const PMT = Number(state.goal.monthly)||0;
-    const rAnnual = (Number(state.goal.returnRate)||7)/100;
+    const rAnnual = (Number(state.goal.returnRate)||5)/100;
     const r = rAnnual/12;
     let months = null;
     if (P >= fiNumber) months = 0;
@@ -874,6 +936,53 @@ const fbStore = getFirestore(fbApp);
     d.setMonth(d.getMonth() + Math.round(months));
     const yearsLabel = years < 1 ? Math.round(months) + " mo" : years.toFixed(1) + " yrs";
     return yearsLabel + " · ~" + d.getFullYear();
+  }
+
+  // ---------- Your numbers ----------
+  function rateTotals(keys) {
+    let saved = 0, income = 0, months = 0;
+    keys.forEach(k => {
+      const tx = state.transactions[k] || [];
+      const inc = tx.filter(t=>t.type==="income").reduce((s,t)=>s+Number(t.amount||0),0);
+      if (inc <= 0) return; // only months with income logged count
+      income += inc; months += 1;
+      saved += tx.filter(t=>t.type==="savings").reduce((s,t)=>s+Number(t.amount||0),0);
+    });
+    return { saved, income, months };
+  }
+
+  function rateLabel(saved, income) {
+    return income > 0 ? Math.round((saved/income)*100) + "%" : "—";
+  }
+
+  function monthlyExpenses() {
+    return Number(state.goal.monthlyExpenses) || (Number(state.goal.spending)||0) / 12;
+  }
+
+  function ageAfter(months) {
+    if (!state.goal.birthMonth || !isFinite(months)) return null;
+    const [by, bm] = state.goal.birthMonth.split("-").map(Number);
+    const d = new Date();
+    d.setMonth(d.getMonth() + Math.round(months));
+    return Math.floor(((d.getFullYear()-by)*12 + (d.getMonth()+1-bm)) / 12);
+  }
+
+  function renderNumbers() {
+    const k = Number(state.goal.k401)||0;
+    const m = rateTotals([homeMonth]);
+    const year = homeMonth.slice(0,4);
+    const y = rateTotals(Object.keys(state.transactions).filter(key => key.startsWith(year + "-")));
+    $("rate-month").textContent = rateLabel(m.saved, m.income);
+    $("rate-month-k").textContent = k > 0 ? rateLabel(m.saved + k*m.months, m.income + k*m.months) : "Add 401(k) in Goal";
+    $("rate-year").textContent = rateLabel(y.saved, y.income) + (y.months ? " (" + y.months + " mo)" : "");
+    $("rate-year-k").textContent = k > 0 ? rateLabel(y.saved + k*y.months, y.income + k*y.months) : "Add 401(k) in Goal";
+
+    const exp = monthlyExpenses();
+    $("num-ef").textContent = exp > 0 ? (cashTotal()/exp).toFixed(1) + " months" : "Add monthly expenses in Goal";
+    const fp = fireProjection();
+    $("num-fire").textContent = fp.fiNumber > 0 ? fmt(fp.fiNumber) : "Set your goal";
+    const age = fp.fiNumber > 0 ? ageAfter(fp.months) : null;
+    $("num-age").textContent = age !== null ? "Age " + age + " · " + formatEta(fp.months) : "Add birth month and investing in Goal";
   }
 
   // ---------- Render: HOME ----------
@@ -925,8 +1034,7 @@ const fbStore = getFirestore(fbApp);
     $("home-savings-actual").textContent = fmt2(savingsActual);
     const leftoverActual = incomeActual - expenseActual - savingsActual;
     $("home-leftover").textContent = fmt2(leftoverActual);
-    const savingsRate = incomeActual > 0 ? ((incomeActual-expenseActual)/incomeActual)*100 : 0;
-    $("home-savings-rate").textContent = incomeActual > 0 ? savingsRate.toFixed(0) + "%" : "—";
+    renderNumbers();
 
     // Reimbursements checklist
     const sources = state.reimbSources.items || [];
@@ -1015,6 +1123,12 @@ const fbStore = getFirestore(fbApp);
     });
   }
 
+  function dateInMonth(key) {
+    if (key === monthKey()) return todayISO();
+    const [y, m] = key.split("-").map(Number);
+    return key + "-" + String(new Date(y, m, 0).getDate()).padStart(2,"0");
+  }
+
   async function toggleReimb(src) {
     const tx = homeMonthTx();
     const idx = tx.findIndex(t => t.type==="reimbursement" && t.sourceId === src.id);
@@ -1022,7 +1136,7 @@ const fbStore = getFirestore(fbApp);
       tx.splice(idx,1);
     } else {
       const category = src.budgetCategory || src.desc || ("Reimbursement: "+src.name);
-      tx.push({id:uid(), type:"reimbursement", sourceId:src.id, category, amount:Number(src.amount)||0, date: todayISO(), note: "From " + src.name, createdAt: Date.now()});
+      tx.push({id:uid(), type:"reimbursement", sourceId:src.id, category, amount:Number(src.amount)||0, date: dateInMonth(homeMonth), note: "From " + src.name, createdAt: Date.now()});
     }
     await saveDocFS("transactions", state.transactions);
     renderHome();
@@ -1113,7 +1227,7 @@ const fbStore = getFirestore(fbApp);
 
   // ---------- Render: BUDGET ----------
   function categoryActual(name, types) {
-    const tx = currentMonthTx();
+    const tx = homeMonthTx();
     return tx.filter(t => types.includes(t.type) && t.category === name).reduce((s,t)=>s+Number(t.amount||0),0);
   }
 
@@ -1233,6 +1347,8 @@ const fbStore = getFirestore(fbApp);
   }
 
   function renderBudget() {
+    const [by, bm] = homeMonth.split("-").map(Number);
+    $("budget-month-note").textContent = "Actuals shown for " + new Date(by, bm-1, 1).toLocaleDateString(undefined, {month:'long', year:'numeric'}) + " (change the month on Home)";
     renderBudgetBalance();
     renderBudgetSection("budget-income-list", state.budget.income, ["income","reimbursement"], false, "income");
     renderBudgetSection("budget-fixed-list", state.budget.fixed, ["expense"], true, "fixed");
@@ -1440,6 +1556,9 @@ const fbStore = getFirestore(fbApp);
     $("goal-withdrawal").value = state.goal.withdrawal;
     $("goal-return").value = state.goal.returnRate;
     $("goal-monthly").value = state.goal.monthly;
+    $("goal-expenses").value = state.goal.monthlyExpenses || "";
+    $("goal-k401").value = state.goal.k401 || "";
+    $("goal-birth").value = state.goal.birthMonth || "";
 
     const hist = (state.networthHistory.items||[]).filter(h => typeof h.investable === "number").slice(-24);
     const ctx = $("goal-chart");
@@ -1470,9 +1589,12 @@ const fbStore = getFirestore(fbApp);
 
   $("goal-save-btn").addEventListener("click", async () => {
     state.goal.spending = parseFloat($("goal-spending").value)||0;
-    state.goal.withdrawal = parseFloat($("goal-withdrawal").value)||4;
-    state.goal.returnRate = parseFloat($("goal-return").value)||7;
+    state.goal.withdrawal = parseFloat($("goal-withdrawal").value)||3.5;
+    state.goal.returnRate = parseFloat($("goal-return").value)||5;
     state.goal.monthly = parseFloat($("goal-monthly").value)||0;
+    state.goal.monthlyExpenses = parseFloat($("goal-expenses").value)||0;
+    state.goal.k401 = parseFloat($("goal-k401").value)||0;
+    state.goal.birthMonth = $("goal-birth").value;
     await saveDocFS("goal_settings", state.goal);
     renderGoal(); renderHome();
   });
@@ -1579,7 +1701,7 @@ const fbStore = getFirestore(fbApp);
   }
 
   function renderYtd() {
-    const year = String(new Date().getFullYear());
+    const year = historyMonth.slice(0,4);
     let income = 0, expense = 0, saved = 0;
     Object.keys(state.transactions).forEach(mk => {
       if (!mk.startsWith(year + "-")) return;
@@ -1938,6 +2060,80 @@ const fbStore = getFirestore(fbApp);
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
+  });
+
+  // ---------- Import ----------
+  const clean = (v) => String(v || "").replace(/[<>]/g, "").trim();
+  const txSignature = (t) => [t.date, t.type, t.category, Number(t.amount).toFixed(2), t.note || ""].join("|");
+  const parseMoney = (v) => {
+    const t = String(v || "").replace(/[$,\s]/g, "");
+    return /^-?\d+(\.\d+)?$/.test(t) ? Number(t) : NaN;
+  };
+
+  async function importTransactions(text) {
+    const types = ["income","expense","reimbursement","savings"];
+    const existing = {};
+    Object.values(state.transactions).forEach(list => (list||[]).forEach(t => {
+      const sig = txSignature(t); existing[sig] = (existing[sig]||0) + 1;
+    }));
+    const known = new Set(["income","fixed","variable","savings"].flatMap(k => (state.budget[k]||[]).map(c=>c.name)));
+    const unknown = new Set(), bad = [];
+    let added = 0, skipped = 0;
+    text.split("\n").map(l=>l.trim()).filter(Boolean).forEach(line => {
+      const [date, type, category, amountStr, ...rest] = line.split("|").map(clean);
+      const amount = parseMoney(amountStr);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !types.includes(type) || !category || !(amount > 0)) { bad.push(line); return; }
+      const t = { id:uid(), type, category, sourceId:null, amount, date, note: rest.join(" | "), createdAt: Date.now() };
+      const sig = txSignature(t);
+      if (existing[sig] > 0) { existing[sig] -= 1; skipped += 1; return; }
+      const key = monthKey(date);
+      if (!Array.isArray(state.transactions[key])) state.transactions[key] = [];
+      state.transactions[key].push(t);
+      if (!known.has(category)) unknown.add(category);
+      added += 1;
+    });
+    if (added && !(await saveDocFS("transactions", state.transactions))) return "Could not save. Check your connection and try again after reloading.";
+    let msg = "Added " + added + ". Skipped " + skipped + " already logged.";
+    if (unknown.size) msg += "\nNot in your Budget yet: " + [...unknown].join(", ");
+    if (bad.length) msg += "\nCould not read:\n" + bad.join("\n");
+    return msg;
+  }
+
+  async function importBalances(text) {
+    const bad = [];
+    let updated = 0;
+    text.split("\n").map(l=>l.trim()).filter(Boolean).forEach(line => {
+      const [name, valueStr] = line.split("|").map(clean);
+      const value = parseMoney(valueStr);
+      const acc = (state.networthAccounts.items||[]).find(a => a.name.toLowerCase() === (name||"").toLowerCase());
+      if (!acc || isNaN(value)) { bad.push(line); return; }
+      acc.value = value; updated += 1;
+    });
+    if (updated && !(await saveDocFS("networth_accounts", state.networthAccounts))) return "Could not save. Check your connection and try again after reloading.";
+    let msg = "Updated " + updated + " balances.";
+    if (bad.length) msg += "\nNo matching account or bad amount:\n" + bad.join("\n");
+    return msg;
+  }
+
+  $("import-btn").addEventListener("click", () => {
+    openModal("Import", `
+      <div class="field-label" style="margin-top:0;">Transactions: date|type|category|amount|note</div>
+      <textarea class="text-input" id="import-tx-text" rows="6"></textarea>
+      <button class="btn btn-primary" id="import-tx-go">Import transactions</button>
+      <div class="field-label">Balances: account name|balance</div>
+      <textarea class="text-input" id="import-nw-text" rows="4"></textarea>
+      <button class="btn btn-secondary" id="import-nw-go">Update balances</button>
+      <div id="import-result" style="white-space:pre-wrap; font-size:13px; margin-top:12px;"></div>
+    `);
+    const run = (buttonId, textId, fn) => $(buttonId).addEventListener("click", async () => {
+      $(buttonId).disabled = true;
+      $("import-result").textContent = await fn($(textId).value);
+      $(buttonId).disabled = false;
+      const active = document.querySelector(".view.active").id.replace("view-","");
+      showView(active);
+    });
+    run("import-tx-go", "import-tx-text", importTransactions);
+    run("import-nw-go", "import-nw-text", importBalances);
   });
 
   $("login-forgot-btn").addEventListener("click", async () => {
