@@ -686,6 +686,7 @@
       <input type="month" class="text-input" id="goal-birth">
 
       <button class="btn btn-secondary" id="goal-save-btn">Update</button>
+      <div class="sub-line" id="goal-save-msg" role="status"></div>
     </div>
 
     <div style="height:16px;"></div>
@@ -1595,8 +1596,13 @@ const fbStore = getFirestore(fbApp);
     state.goal.monthlyExpenses = parseFloat($("goal-expenses").value)||0;
     state.goal.k401 = parseFloat($("goal-k401").value)||0;
     state.goal.birthMonth = $("goal-birth").value;
-    await saveDocFS("goal_settings", state.goal);
     renderGoal(); renderHome();
+    const btn = $("goal-save-btn"), msg = $("goal-save-msg");
+    btn.disabled = true; btn.textContent = "Saving…"; msg.textContent = "";
+    const ok = await saveDocFS("goal_settings", state.goal);
+    btn.disabled = false; btn.textContent = "Update";
+    msg.style.color = ok ? "var(--teal)" : "#d9534f";
+    msg.textContent = ok ? "Saved ✓ " + new Date().toLocaleTimeString() : "Not saved. Check your connection, sign in again, and retry.";
   });
 
   // ---------- Render: HISTORY ----------
