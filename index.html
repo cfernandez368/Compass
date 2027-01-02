@@ -242,6 +242,7 @@
     background: var(--surface-3); color: var(--text); box-shadow: 0 4px 14px rgba(0,0,0,.25); display: none;
   }
   .toast.show { display: block; }
+  @media (max-width: 899px) { .tabbar .tab-btn { font-size: 9.5px; min-width: 0; letter-spacing: -.01em; } .tabbar .tab-btn .icon { font-size: 18px; } }
   .toast.ok { background: var(--teal); color: #fff; }
   .toast.bad { background: var(--coral); color: #fff; }
 
@@ -663,6 +664,18 @@
     <div id="paid-list"></div>
   </section>
 
+  <section class="view" id="view-owed">
+    <h2 class="section-title">Owed to me</h2>
+    <div class="card accent-teal"><div class="row"><span style="font-size:13.5px;color:var(--text-dim);">Total still owed</span><span id="owed-total" style="font-weight:700; font-size:22px;"></span></div></div>
+    <div id="owed-list"></div>
+    <button class="btn btn-primary" id="add-loan-btn">+ Add money someone owes me</button>
+    <div style="font-size:12px; color:var(--text-dim); margin-top:10px;">Loan paybacks in your monthly upload count down on their own. These balances also show in Net Worth.</div>
+    <h2 class="section-title" style="margin-top:28px;">I owe</h2>
+    <div class="card accent-coral"><div class="row"><span style="font-size:13.5px;color:var(--text-dim);">Total I still owe</span><span id="iowe-total" style="font-weight:700; font-size:22px;"></span></div></div>
+    <div id="iowe-list"></div>
+    <button class="btn btn-secondary" id="add-debt-btn">+ Add money I owe someone</button>
+  </section>
+
   <section class="view" id="view-cards">
     <h2 class="section-title" style="margin-top:8px;">Credit card value</h2>
     <div style="font-size:13px; color:var(--text-dim); margin-bottom:14px;">Track whether each card's annual fee actually pays for itself, based on the credits, refunds, and perks you log against it.</div>
@@ -770,6 +783,7 @@
   <button class="tab-btn" data-view="budget"><span class="icon">📋</span>Budget</button>
   <button class="tab-btn" data-view="history"><span class="icon">🧾</span>History</button>
   <button class="tab-btn" data-view="business"><span class="icon">🏠</span>Business</button>
+  <button class="tab-btn" data-view="owed"><span class="icon">🤝</span>IOUs</button>
   <button class="tab-btn" data-view="cards"><span class="icon">💳</span>Cards</button>
   <button class="tab-btn" data-view="networth"><span class="icon">📈</span>Net Worth</button>
   <button class="tab-btn" data-view="goal"><span class="icon">🎯</span>Goal</button>
@@ -999,6 +1013,7 @@ const fbStore = getFirestore(fbApp);
     if (name === "history") renderHistory();
     if (name === "cards") renderCards();
     if (name === "paid") renderPaid();
+    if (name === "owed") renderOwed();
     if (name === "review") renderReview();
     if (name === "business") renderBusiness();
     if (name === "add") renderAdd();
@@ -1223,6 +1238,157 @@ const fbStore = getFirestore(fbApp);
     $("home-reimb-outstanding").textContent = fmt(outstanding);
   }
 
+  // ---------- Owed to me ----------
+  // Balance = starting amount minus loan paybacks since that date. Kept in step with Net Worth.
+  const loans = () => (state.reimbSources.loans = state.reimbSources.loans || []);
+  const allTx = () => Object.values(state.transactions).flatMap(l => l || []);
+  const isDebt = (loan) => loan.dir === "out";
+  function loanPayments(loan) {
+    // Money you owe is tracked here only, so it never changes your spending totals.
+    if (isDebt(loan)) return (loan.payments || []).slice().sort((a,b) => b.date.localeCompare(a.date));
+    const match = ("from " + (loan.match || loan.name)).toLowerCase();
+    return allTx().filter(t => t.type === "payback" && t.date >= loan.since &&
+      (t.loanId ? t.loanId === loan.id : (t.note || "").toLowerCase().startsWith(match + " ") || (t.note || "").toLowerCase() === match))
+      .sort((a,b) => b.date.localeCompare(a.date));
+  }
+  const loanBalance = (loan) => Math.max(0, Math.round((loan.amount - sumAmt(loanPayments(loan))) * 100) / 100);
+
+  async function syncLoans() {
+    const accounts = state.networthAccounts.items = state.networthAccounts.items || [];
+    let loansChanged = false, accountsChanged = false;
+    // Balances already entered in Net Worth as "Owed to me" become loans the first time.
+    accounts.filter(a => a.type === "asset" && a.category === "Owed to me" && !loans().some(l => l.accountId === a.id)).forEach(a => {
+      const name = a.name.replace(/^Owed by /i, "");
+      loans().push({ id:uid(), name, what:"", match: /^(valentina|vale h)/i.test(name) ? "Vale H" : /^dad$/i.test(name) ? "Papa" : name,
+        amount: Number(a.value)||0, since:"2027-01-01", accountId:a.id });
+      loansChanged = true;
+    });
+    loans().forEach(loan => {
+      const balance = loanBalance(loan);
+      let acc = accounts.find(a => a.id === loan.accountId);
+      if (!acc) {
+        acc = isDebt(loan)
+          ? { id:uid(), name:"I owe " + loan.name, type:"liability", category:"Loan", value:balance }
+          : { id:uid(), name:"Owed by " + loan.name, type:"asset", category:"Owed to me", value:balance };
+        accounts.push(acc); loan.accountId = acc.id; loansChanged = accountsChanged = true;
+      } else if (Number(acc.value) !== balance) { acc.value = balance; accountsChanged = true; }
+    });
+    if (loansChanged) await saveDocFS("reimbursement_sources", state.reimbSources);
+    if (accountsChanged) await saveDocFS("networth_accounts", state.networthAccounts);
+  }
+
+  async function renderOwed() {
+    await syncLoans();
+    const list = $("owed-list"), debtList = $("iowe-list");
+    list.innerHTML = ""; debtList.innerHTML = "";
+    let total = 0, debtTotal = 0;
+    loans().forEach(loan => {
+      const out = isDebt(loan);
+      const paid = loanPayments(loan), left = loanBalance(loan);
+      if (out) debtTotal += left; else total += left;
+      const pct = loan.amount ? Math.min(100, Math.round((loan.amount - left) / loan.amount * 100)) : 0;
+      const card = document.createElement("div");
+      card.className = "card" + (left ? "" : " accent-teal");
+      card.innerHTML = `
+        <div class="row" style="align-items:flex-start;">
+          <div class="reimb-info" style="cursor:pointer;" data-edit>
+            <div class="reimb-name">${esc(loan.name)}</div>
+            <div class="reimb-desc">${esc(loan.what || "Tap to edit")}</div>
+          </div>
+          <div style="font-weight:700; font-size:18px;">${left ? fmt2(left) : "Paid off ✓"}</div>
+        </div>
+        <div class="cat-bar" style="margin-top:10px;"><div class="cat-bar-fill" style="width:${pct}%; background:var(--teal);"></div></div>
+        <div class="sub-line">${fmt2(loan.amount - left)} paid back of ${fmt2(loan.amount)}</div>
+        ${paid.length ? `<details style="margin-top:8px;"><summary style="font-size:13px; cursor:pointer;">Payments (${paid.length})</summary>${paid.map(t => `
+          <div class="tx-row"><div class="tx-info"><div class="tx-cat">${new Date(t.date+"T00:00:00").toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'})}</div><div class="tx-note">${esc(t.note||"")}</div></div><div class="tx-amt ${out?"":"pos"}">${fmt2(t.amount)}</div></div>`).join("")}</details>` : ""}
+        ${left ? '<button class="btn btn-secondary btn-small" data-pay style="margin-top:12px;">' + (out ? "I paid some" : "Record a cash payment") + '</button>' : '<button class="btn btn-secondary btn-small" data-erase style="margin-top:12px;">Erase</button>'}
+        ${left ? '<button class="btn btn-ghost btn-small" data-erase>Remove</button>' : ''}`;
+      card.querySelector("[data-edit]").addEventListener("click", () => openLoan(loan));
+      const pay = card.querySelector("[data-pay]");
+      if (pay) pay.addEventListener("click", () => openLoanPayment(loan));
+      card.querySelector("[data-erase]").addEventListener("click", () => {
+        openModal("Erase this one?", `
+          <div style="font-size:14px; margin-bottom:12px;">${esc(loan.name)}${left ? (out ? ": you still owe " : " still owes ") + fmt2(left) + "." : (out ? " is paid back." : " has paid you back.")} It comes off this list and Net Worth.${out ? "" : " Payments stay in History."}</div>
+          <button class="btn btn-primary" id="loan-erase">Erase</button>`);
+        $("loan-erase").addEventListener("click", async () => {
+          state.reimbSources.loans = loans().filter(l => l.id !== loan.id);
+          state.networthAccounts.items = state.networthAccounts.items.filter(a => a.id !== loan.accountId);
+          await saveDocFS("reimbursement_sources", state.reimbSources);
+          await saveDocFS("networth_accounts", state.networthAccounts);
+          closeModal(); renderOwed();
+        });
+      });
+      (out ? debtList : list).appendChild(card);
+    });
+    if (!list.children.length) list.innerHTML = '<div class="empty-state">Nobody owes you money right now.</div>';
+    if (!debtList.children.length) debtList.innerHTML = '<div class="empty-state">You don\'t owe anyone right now.</div>';
+    $("owed-total").textContent = fmt2(total);
+    $("iowe-total").textContent = fmt2(debtTotal);
+  }
+
+  function openLoan(loan, dir) {
+    const out = loan ? isDebt(loan) : dir === "out";
+    openModal(loan ? "Edit" : out ? "Money I owe" : "Money someone owes me", `
+      <div class="field-label" style="margin-top:0;">Who</div>
+      <input type="text" class="text-input" id="loan-name" value="${esc(loan ? loan.name : "")}">
+      <div class="field-label">What for</div>
+      <input type="text" class="text-input" id="loan-what" value="${esc(loan ? loan.what : "")}" placeholder="e.g. Car loan, dinner, concert tickets">
+      <div class="field-label">${loan ? "Still owed today" : "Amount"}</div>
+      <input type="number" step="0.01" class="text-input" id="loan-amount" value="${loan ? loanBalance(loan) : ""}">
+      ${loan ? "" : `<div class="field-label">${out ? "Date borrowed" : "Date lent"}</div><input type="date" class="text-input" id="loan-date" value="${todayISO()}">`}
+      <div ${out ? 'style="display:none;"' : ""}>
+        <div class="field-label">Name as it appears on their payments (optional)</div>
+        <input type="text" class="text-input" id="loan-match" value="${esc(loan ? loan.match : "")}" placeholder="Same as Who">
+      </div>
+      <div id="loan-error" style="color:var(--coral); font-size:13px; margin-bottom:8px;"></div>
+      <button class="btn btn-primary" id="loan-save">Save</button>`);
+    $("loan-save").addEventListener("click", async () => {
+      const name = $("loan-name").value.trim(), amount = parseFloat($("loan-amount").value);
+      if (!name || !(amount >= 0)) { $("loan-error").textContent = "Add a name and an amount."; return; }
+      const fields = { name, what: $("loan-what").value.trim(), match: $("loan-match").value.trim() || name };
+      if (loan) {
+        const changed = Math.abs(amount - loanBalance(loan)) > 0.001;
+        Object.assign(loan, fields);
+        // The number typed is what is owed now, so keep past payments added on top.
+        if (changed) loan.amount = Math.round((amount + sumAmt(loanPayments(loan))) * 100) / 100;
+        const acc = state.networthAccounts.items.find(a => a.id === loan.accountId);
+        if (acc) { acc.name = (out ? "I owe " : "Owed by ") + name; await saveDocFS("networth_accounts", state.networthAccounts); }
+      } else {
+        loans().push({ id:uid(), ...fields, dir: out ? "out" : "in", amount, since: $("loan-date").value || todayISO() });
+      }
+      await saveDocFS("reimbursement_sources", state.reimbSources);
+      closeModal(); renderOwed();
+    });
+  }
+
+  function openLoanPayment(loan) {
+    const out = isDebt(loan);
+    openModal((out ? "Payment to " : "Payment from ") + esc(loan.name), `
+      <div style="font-size:13px; color:var(--text-dim); margin-bottom:10px;">${out ? "This only lowers what you owe. It doesn't change your spending totals." : "For cash. Zelle and bank payments come in with your monthly upload, so don't add those here."}</div>
+      <div class="field-label" style="margin-top:0;">Amount</div>
+      <input type="number" step="0.01" class="text-input" id="pay-amount">
+      <div class="field-label">Date</div>
+      <input type="date" class="text-input" id="pay-date" value="${todayISO()}">
+      <div id="pay-error" style="color:var(--coral); font-size:13px; margin-bottom:8px;"></div>
+      <button class="btn btn-primary" id="pay-save">Save</button>`);
+    $("pay-save").addEventListener("click", async () => {
+      const amount = parseFloat($("pay-amount").value), date = $("pay-date").value || todayISO();
+      if (!(amount > 0) || date < loan.since) { $("pay-error").textContent = amount > 0 ? "Pick a date on or after " + loan.since + "." : "Enter an amount above 0."; return; }
+      if (out) {
+        (loan.payments = loan.payments || []).push({ id:uid(), amount, date });
+        await saveDocFS("reimbursement_sources", state.reimbSources);
+        closeModal(); renderOwed(); return;
+      }
+      const key = monthKey(date);
+      (state.transactions[key] = state.transactions[key] || []).push({ id:uid(), type:"payback", category:"Loan payback", loanId:loan.id, amount, date, note:"From " + (loan.match || loan.name) + " (cash)", createdAt: Date.now() });
+      await saveDocFS("transactions", state.transactions);
+      closeModal(); renderOwed();
+    });
+  }
+
+  $("add-loan-btn").addEventListener("click", () => openLoan(null, "in"));
+  $("add-debt-btn").addEventListener("click", () => openLoan(null, "out"));
+
   // ---------- Who's paid ----------
   // Months before this are gray unless there is a payment or a manual mark.
   const PAID_START = "2026-12";
@@ -1382,7 +1548,7 @@ const fbStore = getFirestore(fbApp);
       tx.splice(idx,1);
     } else {
       const category = src.budgetCategory || src.desc || ("Reimbursement: "+src.name);
-      tx.push({id:uid(), type:"reimbursement", sourceId:src.id, category, amount:Number(src.amount)||0, date: dateInMonth(homeMonth), note: "From " + src.name, createdAt: Date.now()});
+      tx.push({id:uid(), type: isLoanCat(category) ? "payback" : "reimbursement", sourceId:src.id, category, amount:Number(src.amount)||0, date: dateInMonth(homeMonth), note: "From " + src.name, createdAt: Date.now()});
     }
     await saveDocFS("transactions", state.transactions);
     renderHome();
@@ -1634,6 +1800,7 @@ const fbStore = getFirestore(fbApp);
   // ---------- Render: NET WORTH ----------
   let nwChart = null;
   function renderNetWorth() {
+    syncLoans();
     const { assets, liabilities, net } = nwTotals();
     $("nw-total").textContent = fmt(net);
     $("nw-assets").textContent = fmt(assets);
@@ -2577,6 +2744,7 @@ const fbStore = getFirestore(fbApp);
     });
     if ((added || detailed) && !(await saveDocFS("transactions", state.transactions))) return "Could not save. Check your connection and try again after reloading.";
     let msg = details.length && !added && !skipped ? "" : "Added " + added + ". Skipped " + skipped + " already logged.";
+    await syncLoans();
     if (details.length) msg += (msg ? "\n" : "") + "Added source details to " + detailed + " of " + details.length + " transactions.";
     if (bad.length) msg += "\nCould not read:\n" + bad.join("\n");
     return msg;
@@ -2689,6 +2857,7 @@ const fbStore = getFirestore(fbApp);
       $("login-screen").style.display = "none";
       $("app-root").style.display = "";
       await loadAll();
+      await syncLoans();
       renderHome();
       if (!currentUser.displayName) promptForName();
     } else {
