@@ -209,6 +209,12 @@
 
   .chart-wrap { position: relative; height: 180px; margin-top: 14px; }
 
+  .swipe-card { touch-action: pan-y; user-select: none; -webkit-user-select: none; min-height: 210px; text-align: center; padding: 26px 18px; }
+  .swipe-card .big-number { margin: 10px 0 6px; }
+  .review-actions { display: flex; gap: 10px; }
+  .review-actions .btn { margin-top: 0; }
+  .mini-chip { font-size: 12px; padding: 4px 10px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-dim); }
+
   .tabbar {
     position: fixed; bottom: 0; left: 0; right: 0;
     background: var(--surface); border-top: 1px solid var(--border);
@@ -293,9 +299,10 @@
     .tab-btn[data-view="home"] { order: 2; }
     .tab-btn[data-view="budget"] { order: 3; }
     .tab-btn[data-view="history"] { order: 4; }
-    .tab-btn[data-view="cards"] { order: 5; }
-    .tab-btn[data-view="networth"] { order: 6; }
-    .tab-btn[data-view="goal"] { order: 7; }
+    .tab-btn[data-view="business"] { order: 5; }
+    .tab-btn[data-view="cards"] { order: 6; }
+    .tab-btn[data-view="networth"] { order: 7; }
+    .tab-btn[data-view="goal"] { order: 8; }
     .tabbar { display: flex; }
 
     /* Two-column grids on wider views */
@@ -353,6 +360,9 @@
   <!-- HOME -->
   <section class="view active" id="view-home">
     <div id="home-greeting" style="font-family:var(--font-display); font-size:22px; font-weight:600; margin:4px 0 18px;">—</div>
+    <div class="card accent-coral" id="home-review-card" style="display:none; cursor:pointer;">
+      <div class="row"><span style="font-weight:600;" id="home-review-count">—</span><span style="color:var(--gold); font-weight:600;">Review ›</span></div>
+    </div>
     <div class="home-grid-top">
       <div>
         <div class="card accent-gold">
@@ -403,7 +413,7 @@
             <span id="home-income-actual" style="font-weight:600;">—</span>
           </div>
           <div class="row">
-            <span style="font-size:14px;color:var(--text-dim);">Spent so far</span>
+            <span style="font-size:14px;color:var(--text-dim);">Spent, after repayments</span>
             <span id="home-expense-actual" style="font-weight:600;">—</span>
           </div>
           <div class="row">
@@ -461,6 +471,9 @@
       <button data-type="reimbursement">Reimbursement</button>
       <button data-type="savings">Savings</button>
     </div>
+    <div class="field-label" style="margin-top:0;">For</div>
+    <select class="text-input" id="add-biz"></select>
+    <label id="add-reimb-wrap" style="display:flex; gap:8px; align-items:center; font-size:14px; margin-top:12px;"><input type="checkbox" id="add-reimbursable"> Work expense my company will reimburse</label>
 
     <div class="amount-entry">
       <span class="currency">$</span><input type="number" inputmode="decimal" id="add-amount" placeholder="0.00" step="0.01">
@@ -493,6 +506,7 @@
     </div>
 
     <h2 class="section-title">Income</h2>
+    <div style="font-size:13px; color:var(--text-dim); margin-bottom:10px;">Repayment lines (Verizon, Dad, basement, insurance) come off your bills. Loan paybacks count as neither.</div>
     <div class="card" id="budget-income-list"></div>
     <button class="btn btn-ghost btn-small" data-add-cat="income">+ Add income source</button>
 
@@ -582,6 +596,8 @@
         <option value="expense">Expenses</option>
         <option value="reimbursement">Reimbursements</option>
         <option value="savings">Savings</option>
+        <option value="payback">Loan paybacks</option>
+        <option value="transfer">Transfers</option>
       </select>
       <select class="text-input" id="history-category-filter" style="flex:1;">
         <option value="all">All categories</option>
@@ -589,6 +605,39 @@
     </div>
     <div class="card" id="history-list"></div>
 
+    <div style="height:16px;"></div>
+  </section>
+
+  <!-- REVIEW -->
+  <section class="view" id="view-review">
+    <h2 class="section-title" style="margin-top:8px;">Review transactions</h2>
+    <div class="sub-line" id="review-progress" style="margin:0 0 10px;"></div>
+    <div class="card swipe-card" id="review-card"></div>
+    <div id="review-controls">
+      <div class="review-actions">
+        <button class="btn btn-secondary" id="review-change">← Change</button>
+        <button class="btn btn-primary" id="review-ok">Correct →</button>
+      </div>
+      <div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; justify-content:center;">
+        <button class="chip" id="review-reimb">Work reimbursable</button>
+        <button class="chip" id="review-airbnb">Airbnb</button>
+        <button class="chip" id="review-undo">Undo</button>
+      </div>
+      <div class="sub-line" style="text-align:center;">Swipe right if it's right, left to change it.</div>
+    </div>
+  </section>
+
+  <!-- BUSINESS -->
+  <section class="view" id="view-business">
+    <div style="display:flex; align-items:center; justify-content:space-between; margin-top:8px;">
+      <button class="icon-btn" id="biz-prev" style="font-size:22px;">‹</button>
+      <h2 class="section-title" style="margin:0; padding-top:0;" id="biz-month-label">—</h2>
+      <button class="icon-btn" id="biz-next" style="font-size:22px;">›</button>
+    </div>
+    <div id="biz-list"></div>
+    <h2 class="section-title">Work reimbursements</h2>
+    <div class="sub-line" style="margin:0 0 10px;">Not counted as your spending. Tap the status to move it forward.</div>
+    <div class="card" id="work-reimb-list"></div>
     <div style="height:16px;"></div>
   </section>
 
@@ -699,6 +748,7 @@
   <button class="tab-btn active" data-view="home"><span class="icon">🧭</span>Home</button>
   <button class="tab-btn" data-view="budget"><span class="icon">📋</span>Budget</button>
   <button class="tab-btn" data-view="history"><span class="icon">🧾</span>History</button>
+  <button class="tab-btn" data-view="business"><span class="icon">🏠</span>Business</button>
   <button class="tab-btn" data-view="cards"><span class="icon">💳</span>Cards</button>
   <button class="tab-btn" data-view="networth"><span class="icon">📈</span>Net Worth</button>
   <button class="tab-btn" data-view="goal"><span class="icon">🎯</span>Goal</button>
@@ -826,6 +876,53 @@ const fbStore = getFirestore(fbApp);
     state.cardBenefits = cardBen;
   }
 
+  // ---------- Money rules ----------
+  const BIZ = { delma_lt: "Delma long-term", delma_air: "Delma Airbnb", amazon: "Amazon store" };
+  const REIMB_LABEL = { submit: "To submit", submitted: "Submitted", paid: "Paid" };
+  const BIZ_EXPENSE_CATS = ["Mortgage","Utilities","Furnishing","Supplies","Fees & interest","Software & services","Other"];
+  const BIZ_INCOME_CATS = ["Rent","Sales","Other"];
+  const TYPE_LABEL = { expense:"Expense", income:"Income", reimbursement:"Repayment to you", payback:"Loan payback", savings:"Savings", transfer:"Transfer (not counted)" };
+  const esc = (v) => String(v == null ? "" : v).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+  const sumAmt = (list) => list.reduce((s,t)=>s+Number(t.amount||0),0);
+  // Personal totals leave out business items and work expenses your company pays back.
+  const personal = (list) => (list||[]).filter(t => !t.biz && !t.reimb);
+  function totals(list) {
+    const p = personal(list);
+    const income = sumAmt(p.filter(t=>t.type==="income"));
+    const repaid = sumAmt(p.filter(t=>t.type==="reimbursement"));
+    const expense = sumAmt(p.filter(t=>t.type==="expense")) - repaid;
+    const saved = sumAmt(p.filter(t=>t.type==="savings"));
+    return { income, expense, saved, repaid };
+  }
+  const isBizCat = (c) => c.biz !== undefined ? !!c.biz : /^delma/i.test(c.name);
+  const repayCats = () => new Set((state.reimbSources.items||[]).map(s=>s.budgetCategory).filter(Boolean));
+  // Money paid back on a loan you made: neither income nor a discount on a bill.
+  const isLoanCat = (n) => /camry|loan pay/i.test(n);
+  function budgetTotals() {
+    const rc = repayCats();
+    const sum = (l) => (l||[]).reduce((s,c)=>s+Number(c.amount||0),0);
+    const income = sum((state.budget.income||[]).filter(c=>!rc.has(c.name)));
+    const repaid = sum((state.budget.income||[]).filter(c=>rc.has(c.name) && !isLoanCat(c.name)));
+    const fixed = sum((state.budget.fixed||[]).filter(c=>!isBizCat(c)));
+    const variable = sum((state.budget.variable||[]).filter(c=>!isBizCat(c)));
+    const savings = sum(state.budget.savings);
+    return { income, repaid, fixed, variable, savings };
+  }
+  function categoriesFor(type, biz) {
+    if (biz) return type === "income" ? BIZ_INCOME_CATS : BIZ_EXPENSE_CATS;
+    const b = state.budget;
+    const names = (l) => (l||[]).map(c=>c.name);
+    const rc = repayCats();
+    if (type === "income") return [...names(b.income).filter(n=>!rc.has(n)), "Other income"];
+    if (type === "reimbursement") return [...[...rc].filter(n=>!isLoanCat(n)), "Shopping", "Gas & Transportation", "Other repayment"];
+    if (type === "savings") return [...names(b.savings), "Savings"];
+    if (type === "payback") return [...[...rc].filter(isLoanCat), "Loan payback"];
+    if (type === "transfer") return ["Transfer"];
+    return [...[...(b.fixed||[]),...(b.variable||[])].filter(c=>!isBizCat(c)).map(c=>c.name), "Fees & interest", "Other"];
+  }
+  const bizOptions = (sel) => '<option value="">Personal</option>' + Object.entries(BIZ).map(([k,v])=>`<option value="${k}" ${k===sel?"selected":""}>${v}</option>`).join("");
+  const merchantKey = (t) => String(t.note||"").toLowerCase().split(" · ")[0].replace(/[^a-z ]/g," ").replace(/\s+/g," ").trim();
+
   function currentMonthTx() {
     const key = monthKey();
     if (!Array.isArray(state.transactions[key])) state.transactions[key] = [];
@@ -846,13 +943,16 @@ const fbStore = getFirestore(fbApp);
     document.querySelectorAll(".view").forEach(v => v.classList.remove("active"));
     document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
     $("view-" + name).classList.add("active");
-    document.querySelector('.tab-btn[data-view="' + name + '"]').classList.add("active");
+    const tab = document.querySelector('.tab-btn[data-view="' + name + '"]');
+    if (tab) tab.classList.add("active");
     if (name === "home") renderHome();
     if (name === "budget") renderBudget();
     if (name === "networth") renderNetWorth();
     if (name === "goal") renderGoal();
     if (name === "history") renderHistory();
     if (name === "cards") renderCards();
+    if (name === "review") renderReview();
+    if (name === "business") renderBusiness();
     if (name === "add") renderAdd();
     window.scrollTo(0,0);
   }
@@ -901,7 +1001,7 @@ const fbStore = getFirestore(fbApp);
   function investableTotal() {
     // For FIRE purposes: exclude real estate and cash
     return (state.networthAccounts.items || [])
-      .filter(a => a.type === "asset" && !isCash(a) && !isRealEstate(a))
+      .filter(a => a.type === "asset" && !isCash(a) && !isRealEstate(a) && a.category !== "Business Cash" && a.category !== "Owed to me")
       .reduce((s,a) => s + (Number(a.value)||0), 0);
   }
 
@@ -943,8 +1043,8 @@ const fbStore = getFirestore(fbApp);
   function rateTotals(keys) {
     let saved = 0, income = 0, months = 0;
     keys.forEach(k => {
-      const tx = state.transactions[k] || [];
-      const inc = tx.filter(t=>t.type==="income").reduce((s,t)=>s+Number(t.amount||0),0);
+      const tx = personal(state.transactions[k]);
+      const inc = sumAmt(tx.filter(t=>t.type==="income"));
       if (inc <= 0) return; // only months with income logged count
       income += inc; months += 1;
       saved += tx.filter(t=>t.type==="savings").reduce((s,t)=>s+Number(t.amount||0),0);
@@ -1025,21 +1125,20 @@ const fbStore = getFirestore(fbApp);
     $("home-fire-bar").style.width = Math.max(2, fp.pct) + "%";
 
     const tx = homeMonthTx();
-    const incomeActual = tx.filter(t=>t.type==="income"||t.type==="reimbursement").reduce((s,t)=>s+Number(t.amount||0),0);
-    const expenseActual = tx.filter(t=>t.type==="expense").reduce((s,t)=>s+Number(t.amount||0),0);
-    const savingsActual = tx.filter(t=>t.type==="savings").reduce((s,t)=>s+Number(t.amount||0),0);
-    const budgetIncome = (state.budget.income||[]).reduce((s,c)=>s+Number(c.amount||0),0);
-    const budgetExpense = [...(state.budget.fixed||[]),...(state.budget.variable||[])].reduce((s,c)=>s+Number(c.amount||0),0);
-    $("home-income-actual").textContent = fmt2(incomeActual) + " / " + fmt(budgetIncome);
-    $("home-expense-actual").textContent = fmt2(expenseActual) + " / " + fmt(budgetExpense);
+    const { income: incomeActual, expense: expenseActual, saved: savingsActual } = totals(tx);
+    const bt = budgetTotals();
+    $("home-income-actual").textContent = fmt2(incomeActual) + " / " + fmt(bt.income);
+    $("home-expense-actual").textContent = fmt2(expenseActual) + " / " + fmt(bt.fixed + bt.variable - bt.repaid);
     $("home-savings-actual").textContent = fmt2(savingsActual);
-    const leftoverActual = incomeActual - expenseActual - savingsActual;
-    $("home-leftover").textContent = fmt2(leftoverActual);
+    $("home-leftover").textContent = fmt2(incomeActual - expenseActual - savingsActual);
+    const pending = reviewQueue().length;
+    $("home-review-card").style.display = pending ? "" : "none";
+    $("home-review-count").textContent = pending + " to review";
     renderNumbers();
 
     // Reimbursements checklist
     const sources = state.reimbSources.items || [];
-    const reimbTx = tx.filter(t=>t.type==="reimbursement");
+    const reimbTx = tx.filter(t=>t.type==="reimbursement" || t.type==="payback");
     const list = $("home-reimb-list");
     list.innerHTML = "";
     if (sources.length === 0) {
@@ -1132,7 +1231,7 @@ const fbStore = getFirestore(fbApp);
 
   async function toggleReimb(src) {
     const tx = homeMonthTx();
-    const idx = tx.findIndex(t => t.type==="reimbursement" && t.sourceId === src.id);
+    const idx = tx.findIndex(t => (t.type==="reimbursement" || t.type==="payback") && t.sourceId === src.id);
     if (idx >= 0) {
       tx.splice(idx,1);
     } else {
@@ -1149,8 +1248,11 @@ const fbStore = getFirestore(fbApp);
     $("add-amount").value = "";
     $("add-note").value = "";
     $("add-status").textContent = "";
+    $("add-biz").innerHTML = bizOptions("");
+    $("add-reimbursable").checked = false;
     renderAddChips();
   }
+  $("add-biz").addEventListener("change", () => { currentAddCategory = null; renderAddChips(); });
 
   document.querySelectorAll(".type-toggle button").forEach(btn => {
     btn.addEventListener("click", () => {
@@ -1171,8 +1273,10 @@ const fbStore = getFirestore(fbApp);
     const wrap = $("add-category-chips");
     wrap.innerHTML = "";
     let options = [];
-    if (currentType === "income") options = (state.budget.income||[]).map(c=>c.name);
-    else if (currentType === "expense") options = [...(state.budget.fixed||[]),...(state.budget.variable||[])].map(c=>c.name);
+    $("add-reimb-wrap").style.display = currentType === "expense" ? "flex" : "none";
+    if ($("add-biz").value && currentType !== "reimbursement") options = categoriesFor(currentType, $("add-biz").value);
+    else if (currentType === "income") options = (state.budget.income||[]).map(c=>c.name);
+    else if (currentType === "expense") options = categoriesFor("expense", "");
     else if (currentType === "savings") options = (state.budget.savings||[]).map(c=>c.name);
     else options = (state.reimbSources.items||[]).map(s=>s.name);
 
@@ -1215,7 +1319,9 @@ const fbStore = getFirestore(fbApp);
       : customNote;
     state.transactions[key].push({
       id: uid(), type: currentType, category: currentAddCategory, sourceId: currentAddSourceId,
-      amount, date, note, createdAt: Date.now()
+      amount, date, note, createdAt: Date.now(),
+      biz: $("add-biz").value,
+      reimb: currentType === "expense" && $("add-reimbursable").checked ? "submit" : ""
     });
     await saveDocFS("transactions", state.transactions);
     $("add-status").style.color = "var(--teal)";
@@ -1229,7 +1335,7 @@ const fbStore = getFirestore(fbApp);
   // ---------- Render: BUDGET ----------
   function categoryActual(name, types) {
     const tx = homeMonthTx();
-    return tx.filter(t => types.includes(t.type) && t.category === name).reduce((s,t)=>s+Number(t.amount||0),0);
+    return sumAmt(personal(tx).filter(t => types.includes(t.type) && t.category === name));
   }
 
   function renderBudgetSection(containerId, list, types, isExpense, sectionKey) {
@@ -1302,10 +1408,12 @@ const fbStore = getFirestore(fbApp);
 
   let budgetPieChart = null;
   function renderBudgetBalance() {
-    const totalIncome = (state.budget.income||[]).reduce((s,c)=>s+Number(c.amount||0),0);
-    const totalFixed = (state.budget.fixed||[]).reduce((s,c)=>s+Number(c.amount||0),0);
-    const totalVariable = (state.budget.variable||[]).reduce((s,c)=>s+Number(c.amount||0),0);
-    const totalSavings = (state.budget.savings||[]).reduce((s,c)=>s+Number(c.amount||0),0);
+    const bt = budgetTotals();
+    const totalIncome = bt.income;
+    // Repayments come off your bills, so they reduce the fixed total.
+    const totalFixed = bt.fixed - bt.repaid;
+    const totalVariable = bt.variable;
+    const totalSavings = bt.savings;
     const leftover = totalIncome - totalFixed - totalVariable - totalSavings;
 
     $("budget-leftover").textContent = fmt2(leftover);
@@ -1351,9 +1459,9 @@ const fbStore = getFirestore(fbApp);
     const [by, bm] = homeMonth.split("-").map(Number);
     $("budget-month-note").textContent = "Actuals shown for " + new Date(by, bm-1, 1).toLocaleDateString(undefined, {month:'long', year:'numeric'}) + " (change the month on Home)";
     renderBudgetBalance();
-    renderBudgetSection("budget-income-list", state.budget.income, ["income","reimbursement"], false, "income");
-    renderBudgetSection("budget-fixed-list", state.budget.fixed, ["expense"], true, "fixed");
-    renderBudgetSection("budget-variable-list", state.budget.variable, ["expense"], true, "variable");
+    renderBudgetSection("budget-income-list", state.budget.income, ["income","reimbursement","payback"], false, "income");
+    renderBudgetSection("budget-fixed-list", (state.budget.fixed||[]).filter(c=>!isBizCat(c)), ["expense"], true, "fixed");
+    renderBudgetSection("budget-variable-list", (state.budget.variable||[]).filter(c=>!isBizCat(c)), ["expense"], true, "variable");
     renderBudgetSection("budget-savings-list", state.budget.savings, ["savings"], false, "savings");
   }
 
@@ -1460,7 +1568,7 @@ const fbStore = getFirestore(fbApp);
   }
 
   let breakdownChart = null;
-  const CAT_COLORS = { "Cash":"#6FBFA5", "Investment":"#E3A857", "Retirement":"#8a6d3f", "Real Estate":"#E2735C", "Mortgage":"#E2735C", "Loan":"#c98a3f", "Credit Card":"#a95050", "Other":"#6C7A8E" };
+  const CAT_COLORS = { "Cash":"#6FBFA5", "Investment":"#E3A857", "Retirement":"#8a6d3f", "Real Estate":"#E2735C", "Business Cash":"#4a7a9c", "Owed to me":"#b48ec7", "Mortgage":"#E2735C", "Loan":"#c98a3f", "Credit Card":"#a95050", "Other":"#6C7A8E" };
   function renderBreakdownChart() {
     const items = state.networthAccounts.items || [];
     const byCat = {};
@@ -1514,7 +1622,7 @@ const fbStore = getFirestore(fbApp);
     renderNetWorth();
   });
 
-  const ASSET_CATEGORIES = ["Cash", "Investment", "Retirement", "Real Estate", "Other"];
+  const ASSET_CATEGORIES = ["Cash", "Investment", "Retirement", "Real Estate", "Business Cash", "Owed to me", "Other"];
   const LIABILITY_CATEGORIES = ["Mortgage", "Loan", "Credit Card", "Other"];
 
   document.querySelectorAll("[data-add-acct]").forEach(btn => {
@@ -1647,10 +1755,10 @@ const fbStore = getFirestore(fbApp);
 
   function categoryMonthlyTotal(key, selection) {
     const tx = state.transactions[key] || [];
-    if (selection === "__income__") return tx.filter(t=>t.type==="income"||t.type==="reimbursement").reduce((s,t)=>s+Number(t.amount||0),0);
-    if (selection === "__expense__") return tx.filter(t=>t.type==="expense").reduce((s,t)=>s+Number(t.amount||0),0);
-    if (selection === "__savings__") return tx.filter(t=>t.type==="savings").reduce((s,t)=>s+Number(t.amount||0),0);
-    return tx.filter(t=>t.category===selection).reduce((s,t)=>s+Number(t.amount||0),0);
+    if (selection === "__income__") return totals(tx).income;
+    if (selection === "__expense__") return totals(tx).expense;
+    if (selection === "__savings__") return totals(tx).saved;
+    return sumAmt(personal(tx).filter(t=>t.category===selection));
   }
 
   function renderMomChart() {
@@ -1676,46 +1784,212 @@ const fbStore = getFirestore(fbApp);
 
   $("mom-category-select").addEventListener("change", (e) => { momSelection = e.target.value; renderMomChart(); });
 
-  function openEditTx(t) {
-    const originalMonth = historyMonth;
+  function moveTx(oldKey, updated) {
+    state.transactions[oldKey] = (state.transactions[oldKey] || []).filter(x => x.id !== updated.id);
+    const key = monthKey(updated.date);
+    if (!Array.isArray(state.transactions[key])) state.transactions[key] = [];
+    state.transactions[key].push(updated);
+  }
+
+  function openEditTx(t, originalMonth, after) {
+    originalMonth = originalMonth || historyMonth;
     openModal("Edit transaction", `
-      <div class="field-label" style="margin-top:0;">${t.category || ""} · ${t.type}</div>
+      <div class="field-label" style="margin-top:0;">Type</div>
+      <select class="text-input" id="edit-tx-type">${Object.entries(TYPE_LABEL).map(([k,v])=>`<option value="${k}" ${k===t.type?"selected":""}>${v}</option>`).join("")}</select>
+      <div class="field-label">For</div>
+      <select class="text-input" id="edit-tx-biz">${bizOptions(t.biz||"")}</select>
+      <div class="field-label">Category</div>
+      <select class="text-input" id="edit-tx-cat"></select>
+      <div class="field-label">Work reimbursement</div>
+      <select class="text-input" id="edit-tx-reimb"><option value="">Not a work expense</option>${Object.entries(REIMB_LABEL).map(([k,v])=>`<option value="${k}" ${k===t.reimb?"selected":""}>${v}</option>`).join("")}</select>
       <div class="field-label">Amount</div>
       <input type="number" class="text-input" id="edit-tx-amount" value="${t.amount}" step="0.01">
       <div class="field-label">Date</div>
       <input type="date" class="text-input" id="edit-tx-date" value="${t.date}">
       <div class="field-label">Note</div>
-      <input type="text" class="text-input" id="edit-tx-note" value="${t.note ? t.note.replace(/"/g,'&quot;') : ''}">
-      <button class="btn btn-primary" id="edit-tx-save">Save changes</button>
+      <input type="text" class="text-input" id="edit-tx-note" value="${esc(t.note||"")}">
+      <button class="btn btn-primary" id="edit-tx-save">Save</button>
     `);
+    const fill = (keep) => {
+      const cats = categoriesFor($("edit-tx-type").value, $("edit-tx-biz").value);
+      const all = keep && t.category && !cats.includes(t.category) ? [t.category, ...cats] : cats;
+      $("edit-tx-cat").innerHTML = all.map(c=>`<option ${c===t.category?"selected":""}>${esc(c)}</option>`).join("");
+    };
+    fill(true);
+    $("edit-tx-type").addEventListener("change", () => fill(false));
+    $("edit-tx-biz").addEventListener("change", () => fill(false));
     $("edit-tx-save").addEventListener("click", async () => {
-      const newAmount = parseFloat($("edit-tx-amount").value) || 0;
-      const newDate = $("edit-tx-date").value || t.date;
-      const newNote = $("edit-tx-note").value;
-      const newMonth = monthKey(newDate);
-
-      // Remove from its current month bucket
-      state.transactions[originalMonth] = (state.transactions[originalMonth] || []).filter(x => x.id !== t.id);
-      const updated = { ...t, amount: newAmount, date: newDate, note: newNote };
-      if (!Array.isArray(state.transactions[newMonth])) state.transactions[newMonth] = [];
-      state.transactions[newMonth].push(updated);
-
+      const type = $("edit-tx-type").value;
+      const updated = { ...t, type, category: $("edit-tx-cat").value, biz: $("edit-tx-biz").value,
+        reimb: type === "expense" ? $("edit-tx-reimb").value : "",
+        amount: parseFloat($("edit-tx-amount").value) || 0,
+        date: $("edit-tx-date").value || t.date, note: $("edit-tx-note").value };
+      if (after) { updated.reviewed = true; remember(updated); }
+      moveTx(originalMonth, updated);
       await saveDocFS("transactions", state.transactions);
+      if (after) await saveDocFS("budget", state.budget);
       closeModal();
-      renderHistory(); renderHome(); renderBudget();
+      if (after) after(updated, originalMonth); else { renderHistory(); renderHome(); renderBudget(); }
     });
   }
+
+  // ---------- Review (swipe) ----------
+  let undoStack = [];
+  function reviewQueue() {
+    const out = [];
+    Object.keys(state.transactions).forEach(key => (state.transactions[key]||[]).forEach(t => {
+      if (t.reviewed === false) out.push({ key, t });
+    }));
+    return out.sort((a,b) => a.t.date.localeCompare(b.t.date) || a.t.id.localeCompare(b.t.id));
+  }
+
+  function remember(t) {
+    const k = merchantKey(t);
+    if (!k) return;
+    if (!state.budget.merchantRules) state.budget.merchantRules = {};
+    state.budget.merchantRules[k] = { type: t.type, category: t.category, biz: t.biz || "" };
+  }
+
+  function renderReview() {
+    const q = reviewQueue();
+    const card = $("review-card");
+    card.style.transform = "";
+    $("review-progress").textContent = q.length ? q.length + " left" : "";
+    $("review-controls").style.display = q.length || undoStack.length ? "" : "none";
+    ["review-ok","review-change","review-reimb","review-airbnb"].forEach(id => $(id).disabled = !q.length);
+    $("review-undo").disabled = !undoStack.length;
+    if (!q.length) { card.innerHTML = '<div class="empty-state">All caught up.</div>'; return; }
+    const t = q[0].t;
+    const d = new Date(t.date + "T00:00:00").toLocaleDateString(undefined, { month:'short', day:'numeric', year:'numeric' });
+    card.innerHTML = `
+      <div class="card-label">${d} · ${TYPE_LABEL[t.type]}</div>
+      <div class="big-number">${fmt2(t.amount)}</div>
+      <div style="font-size:14px; color:var(--text-dim);">${esc(t.note||"")}</div>
+      <div style="font-size:19px; font-weight:600; margin-top:16px;">${esc(t.category)}</div>
+      <div class="sub-line">${t.biz ? BIZ[t.biz] : "Personal"}${t.reimb ? " · Work reimbursable" : ""}</div>`;
+    $("review-reimb").classList.toggle("active", !!t.reimb);
+    $("review-airbnb").classList.toggle("active", t.biz === "delma_air");
+  }
+
+  async function reviewSave() {
+    await saveDocFS("transactions", state.transactions);
+    await saveDocFS("budget", state.budget);
+    renderReview();
+  }
+  function pushUndo(key, t) { undoStack.push({ key, before: { ...t } }); }
+
+  function reviewAccept() {
+    const q = reviewQueue(); if (!q.length) return;
+    const { key, t } = q[0];
+    pushUndo(key, t);
+    t.reviewed = true; remember(t);
+    reviewSave();
+  }
+  function reviewEdit() {
+    const q = reviewQueue(); if (!q.length) return;
+    const { key, t } = q[0];
+    const before = { ...t };
+    renderReview();
+    openEditTx(t, key, (updated) => { undoStack.push({ key: monthKey(updated.date), before }); renderReview(); });
+  }
+  $("review-ok").addEventListener("click", reviewAccept);
+  $("review-change").addEventListener("click", reviewEdit);
+  $("review-reimb").addEventListener("click", () => {
+    const q = reviewQueue(); if (!q.length) return;
+    const { key, t } = q[0]; if (t.type !== "expense") return;
+    pushUndo(key, t);
+    t.reimb = t.reimb ? "" : "submit"; if (t.reimb) t.biz = "";
+    reviewSave();
+  });
+  $("review-airbnb").addEventListener("click", () => {
+    const q = reviewQueue(); if (!q.length) return;
+    const { key, t } = q[0];
+    pushUndo(key, t);
+    if (t.biz === "delma_air") { t.biz = ""; t.category = "Other"; }
+    else { t.biz = "delma_air"; t.reimb = ""; t.category = t.type === "income" ? "Rent" : "Furnishing"; }
+    reviewSave();
+  });
+  $("review-undo").addEventListener("click", () => {
+    const u = undoStack.pop(); if (!u) return;
+    moveTx(u.key, u.before);
+    reviewSave();
+  });
+  (function wireSwipe() {
+    const card = $("review-card");
+    let x0 = null, dx = 0;
+    card.addEventListener("pointerdown", e => { x0 = e.clientX; dx = 0; card.setPointerCapture(e.pointerId); });
+    card.addEventListener("pointermove", e => { if (x0 === null) return; dx = e.clientX - x0; card.style.transform = `translateX(${dx}px) rotate(${dx/30}deg)`; });
+    const end = () => {
+      if (x0 === null) return;
+      x0 = null; card.style.transform = "";
+      if (dx > 90) reviewAccept(); else if (dx < -90) reviewEdit();
+    };
+    card.addEventListener("pointerup", end);
+    card.addEventListener("pointercancel", () => { x0 = null; card.style.transform = ""; });
+  })();
+  $("home-review-card").addEventListener("click", () => showView("review"));
+
+  // ---------- Business ----------
+  let bizMonth = shiftMonth(monthKey(), new Date().getDate() <= 10 ? -1 : 0);
+  function renderBusiness() {
+    const [y,m] = bizMonth.split("-").map(Number);
+    $("biz-month-label").textContent = new Date(y, m-1, 1).toLocaleDateString(undefined, {month:'long', year:'numeric'});
+    const tx = state.transactions[bizMonth] || [];
+    $("biz-list").innerHTML = "";
+    Object.entries(BIZ).forEach(([key, name]) => {
+      const mine = tx.filter(t => t.biz === key).sort((a,b)=>a.date.localeCompare(b.date));
+      const inc = sumAmt(mine.filter(t=>t.type==="income"||t.type==="reimbursement"));
+      const out = sumAmt(mine.filter(t=>t.type==="expense"));
+      const card = document.createElement("div");
+      card.className = "card";
+      card.innerHTML = `<div style="font-weight:600; font-size:16px; margin-bottom:8px;">${name}</div>
+        <div class="row"><span style="color:var(--text-dim); font-size:14px;">Income</span><span style="color:var(--teal); font-weight:600;">${fmt2(inc)}</span></div>
+        <div class="row"><span style="color:var(--text-dim); font-size:14px;">Expenses</span><span style="color:var(--coral); font-weight:600;">${fmt2(out)}</span></div>
+        <div class="row"><span style="font-size:14px;">Net</span><span style="font-weight:700;">${fmt2(inc-out)}</span></div>
+        <details style="margin-top:10px;"><summary style="font-size:13px; color:var(--text-dim);">${mine.length} transactions</summary></details>`;
+      const det = card.querySelector("details");
+      mine.forEach(t => {
+        const row = document.createElement("div");
+        row.className = "tx-row"; row.style.cursor = "pointer";
+        const plus = t.type !== "expense";
+        row.innerHTML = `<div class="tx-date">${t.date.slice(5)}</div><div class="tx-info"><div class="tx-cat">${esc(t.category)}</div><div class="tx-note">${esc(t.note||"")}</div></div><div class="tx-amt ${plus?'pos':''}">${t.type==="transfer"?"":plus?"+":"-"}${fmt2(t.amount)}</div>`;
+        row.addEventListener("click", () => openEditTx(t, bizMonth, () => renderBusiness()));
+        det.appendChild(row);
+      });
+      $("biz-list").appendChild(card);
+    });
+
+    const work = [];
+    Object.keys(state.transactions).forEach(k => (state.transactions[k]||[]).forEach(t => { if (t.reimb) work.push(t); }));
+    work.sort((a,b)=>b.date.localeCompare(a.date));
+    const list = $("work-reimb-list");
+    list.innerHTML = work.length ? "" : '<div class="empty-state">No work expenses.</div>';
+    if (work.length) {
+      const owed = sumAmt(work.filter(t=>t.reimb!=="paid"));
+      list.innerHTML = `<div class="row" style="margin-bottom:6px;"><span style="font-size:14px; color:var(--text-dim);">Still to be paid to you</span><b>${fmt2(owed)}</b></div>`;
+    }
+    work.forEach(t => {
+      const row = document.createElement("div");
+      row.className = "tx-row";
+      row.innerHTML = `<div class="tx-date">${t.date.slice(5)}</div><div class="tx-info"><div class="tx-note">${esc(t.note||t.category)}</div></div><div class="tx-amt">${fmt2(t.amount)}</div><button class="mini-chip">${REIMB_LABEL[t.reimb]}</button>`;
+      row.querySelector("button").addEventListener("click", async () => {
+        t.reimb = { submit:"submitted", submitted:"paid", paid:"submit" }[t.reimb];
+        await saveDocFS("transactions", state.transactions);
+        renderBusiness();
+      });
+      list.appendChild(row);
+    });
+  }
+  $("biz-prev").addEventListener("click", () => { bizMonth = shiftMonth(bizMonth, -1); renderBusiness(); });
+  $("biz-next").addEventListener("click", () => { bizMonth = shiftMonth(bizMonth, 1); renderBusiness(); });
 
   function renderYtd() {
     const year = historyMonth.slice(0,4);
     let income = 0, expense = 0, saved = 0;
     Object.keys(state.transactions).forEach(mk => {
       if (!mk.startsWith(year + "-")) return;
-      (state.transactions[mk]||[]).forEach(t => {
-        if (t.type === "income" || t.type === "reimbursement") income += Number(t.amount||0);
-        else if (t.type === "expense") expense += Number(t.amount||0);
-        else if (t.type === "savings") saved += Number(t.amount||0);
-      });
+      const m = totals(state.transactions[mk]);
+      income += m.income; expense += m.expense; saved += m.saved;
     });
     $("ytd-income").textContent = fmt2(income);
     $("ytd-expense").textContent = fmt2(expense);
@@ -1778,13 +2052,11 @@ const fbStore = getFirestore(fbApp);
         return (b.createdAt||0) - (a.createdAt||0);
       });
 
-    const income = tx.filter(t => t.type === "income" || t.type === "reimbursement").reduce((s, t) => s + Number(t.amount || 0), 0);
-    const expense = tx.filter(t => t.type === "expense").reduce((s, t) => s + Number(t.amount || 0), 0);
-    const saved = tx.filter(t => t.type === "savings").reduce((s, t) => s + Number(t.amount || 0), 0);
+    const { income, expense, saved, repaid } = totals(tx);
     $("history-income-total").textContent = fmt2(income);
     $("history-expense-total").textContent = fmt2(expense);
     $("history-savings-total").textContent = fmt2(saved);
-    renderSpendChart(tx.filter(t => t.type === "expense"), expense);
+    renderSpendChart(personal(tx).filter(t => t.type === "expense"), expense + repaid);
 
     populateHistoryCategoryFilter(tx);
     const filteredTx = tx.filter(t => {
@@ -1804,15 +2076,17 @@ const fbStore = getFirestore(fbApp);
       return;
     }
     filteredTx.forEach(t => {
-      const isPositive = t.type === "income" || t.type === "reimbursement";
+      const isPositive = t.type === "income" || t.type === "reimbursement" || t.type === "payback";
       const dateLabel = new Date(t.date + "T00:00:00").toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+      const tags = [t.biz ? BIZ[t.biz] : "", t.reimb ? "Work: " + REIMB_LABEL[t.reimb] : "", t.type === "payback" || t.type === "transfer" ? TYPE_LABEL[t.type] : ""].filter(Boolean).join(" · ");
       const row = document.createElement("div");
       row.className = "tx-row";
       row.innerHTML = `
         <div class="tx-date">${dateLabel}</div>
         <div class="tx-info" style="cursor:pointer;">
-          <div class="tx-cat">${t.category || ""}</div>
-          ${t.note ? `<div class="tx-note">${t.note}</div>` : ""}
+          <div class="tx-cat">${esc(t.category || "")}</div>
+          ${tags ? `<div class="tx-note" style="color:var(--gold);">${tags}</div>` : ""}
+          ${t.note ? `<div class="tx-note">${esc(t.note)}</div>` : ""}
         </div>
         <div class="tx-amt ${isPositive ? 'pos' : ''}">${isPositive ? '+' : '-'}${fmt2(t.amount)}</div>
         <button class="icon-btn" title="Delete">✕</button>
@@ -2076,57 +2350,79 @@ const fbStore = getFirestore(fbApp);
     return /^-?\d+(\.\d+)?$/.test(t) ? Number(t) : NaN;
   };
 
+  // One line: date|type|category|amount|note|business|work status
   async function importTransactions(text) {
-    const types = ["income","expense","reimbursement","savings"];
+    const types = Object.keys(TYPE_LABEL);
     const existing = {};
+    // Match on date, amount and note so edited categories don't come back as duplicates.
+    const sigOf = (t) => [t.date, Number(t.amount).toFixed(2), t.orig !== undefined ? t.orig : (t.note || "")].join("|");
     Object.values(state.transactions).forEach(list => (list||[]).forEach(t => {
-      const sig = txSignature(t); existing[sig] = (existing[sig]||0) + 1;
+      const sig = sigOf(t); existing[sig] = (existing[sig]||0) + 1;
     }));
-    const known = new Set(["income","fixed","variable","savings"].flatMap(k => (state.budget[k]||[]).map(c=>c.name)));
-    const unknown = new Set(), bad = [];
+    const rules = state.budget.merchantRules || {};
+    const bad = [];
     let added = 0, skipped = 0;
     text.split("\n").map(l=>l.trim()).filter(Boolean).forEach(line => {
-      const [date, type, category, amountStr, ...rest] = line.split("|").map(clean);
+      const [date, type, category, amountStr, note = "", biz = "", reimb = ""] = line.split("|").map(clean);
       const amount = parseMoney(amountStr);
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !types.includes(type) || !category || !(amount > 0)) { bad.push(line); return; }
-      const t = { id:uid(), type, category, sourceId:null, amount, date, note: rest.join(" | "), createdAt: Date.now() };
-      const sig = txSignature(t);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !types.includes(type) || !category || !(amount > 0) || (biz && !BIZ[biz]) || (reimb && !REIMB_LABEL[reimb])) { bad.push(line); return; }
+      const t = { id:uid(), type, category, sourceId:null, amount, date, note, orig: note, biz, reimb, reviewed:false, createdAt: Date.now() };
+      const sig = sigOf(t);
       if (existing[sig] > 0) { existing[sig] -= 1; skipped += 1; return; }
+      const rule = rules[merchantKey(t)];
+      if (rule && rule.type === t.type) { t.category = rule.category; t.biz = rule.biz; }
+      const src = (state.reimbSources.items||[]).find(s => (type==="reimbursement"||type==="payback") && note.toLowerCase().startsWith(("From " + s.name).toLowerCase()) && s.budgetCategory === category);
+      if (src) t.sourceId = src.id;
       const key = monthKey(date);
       if (!Array.isArray(state.transactions[key])) state.transactions[key] = [];
       state.transactions[key].push(t);
-      if (!known.has(category)) unknown.add(category);
       added += 1;
     });
     if (added && !(await saveDocFS("transactions", state.transactions))) return "Could not save. Check your connection and try again after reloading.";
     let msg = "Added " + added + ". Skipped " + skipped + " already logged.";
-    if (unknown.size) msg += "\nNot in your Budget yet: " + [...unknown].join(", ");
     if (bad.length) msg += "\nCould not read:\n" + bad.join("\n");
     return msg;
   }
 
+  // name|balance|asset or liability|category   (the last two add a missing account)
+  // SNAPSHOT|2026-12   saves net worth for that month
   async function importBalances(text) {
     const bad = [];
-    let updated = 0;
+    let updated = 0, addedAcc = 0, snap = "";
+    if (!state.networthAccounts.items) state.networthAccounts.items = [];
     text.split("\n").map(l=>l.trim()).filter(Boolean).forEach(line => {
-      const [name, valueStr] = line.split("|").map(clean);
+      const [name, valueStr, type, category] = line.split("|").map(clean);
+      if (name === "SNAPSHOT" && /^\d{4}-\d{2}$/.test(valueStr)) { snap = valueStr; return; }
       const value = parseMoney(valueStr);
-      const acc = (state.networthAccounts.items||[]).find(a => a.name.toLowerCase() === (name||"").toLowerCase());
-      if (!acc || isNaN(value)) { bad.push(line); return; }
-      acc.value = value; updated += 1;
+      if (!name || isNaN(value)) { bad.push(line); return; }
+      const acc = state.networthAccounts.items.find(a => a.name.toLowerCase() === name.toLowerCase() && (!type || a.type === type));
+      if (acc) { acc.value = value; if (category) acc.category = category; updated += 1; }
+      else if (type === "asset" || type === "liability") { state.networthAccounts.items.push({ id:uid(), name, type, category: category || "Other", value }); addedAcc += 1; }
+      else bad.push(line);
     });
-    if (updated && !(await saveDocFS("networth_accounts", state.networthAccounts))) return "Could not save. Check your connection and try again after reloading.";
-    let msg = "Updated " + updated + " balances.";
-    if (bad.length) msg += "\nNo matching account or bad amount:\n" + bad.join("\n");
+    if ((updated || addedAcc) && !(await saveDocFS("networth_accounts", state.networthAccounts))) return "Could not save. Check your connection and try again after reloading.";
+    let msg = "Updated " + updated + " and added " + addedAcc + " accounts.";
+    if (snap) {
+      const { assets, liabilities, net } = nwTotals();
+      const items = state.networthHistory.items || [];
+      const entry = { month:snap, netWorth:net, assets, liabilities, investable: investableTotal() };
+      const idx = items.findIndex(h=>h.month===snap);
+      if (idx>=0) items[idx] = entry; else items.push(entry);
+      items.sort((a,b)=>a.month.localeCompare(b.month));
+      state.networthHistory.items = items;
+      await saveDocFS("networth_history", state.networthHistory);
+      msg += "\nSaved " + snap + " snapshot: " + fmt(net);
+    }
+    if (bad.length) msg += "\nCould not use:\n" + bad.join("\n");
     return msg;
   }
 
   $("import-btn").addEventListener("click", () => {
     openModal("Import", `
-      <div class="field-label" style="margin-top:0;">Transactions: date|type|category|amount|note</div>
+      <div class="field-label" style="margin-top:0;">Transactions (paste the whole block)</div>
       <textarea class="text-input" id="import-tx-text" rows="6"></textarea>
       <button class="btn btn-primary" id="import-tx-go">Import transactions</button>
-      <div class="field-label">Balances: account name|balance</div>
+      <div class="field-label">Balances (paste the whole block)</div>
       <textarea class="text-input" id="import-nw-text" rows="4"></textarea>
       <button class="btn btn-secondary" id="import-nw-go">Update balances</button>
       <div id="import-result" style="white-space:pre-wrap; font-size:13px; margin-top:12px;"></div>
