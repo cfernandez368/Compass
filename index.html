@@ -650,6 +650,13 @@
       <button class="icon-btn" id="biz-next" style="font-size:22px;">›</button>
     </div>
     <div id="biz-list"></div>
+    <h2 class="section-title">Export for taxes</h2>
+    <div class="card">
+      <div class="field-label" style="margin-top:0;">Year</div>
+      <select class="text-input" id="export-year"></select>
+      <div id="biz-export-buttons"></div>
+      <div class="sub-line" id="biz-export-status">Opens in Excel, Numbers or Google Sheets.</div>
+    </div>
     <h2 class="section-title">Work reimbursements</h2>
     <div class="sub-line" style="margin:0 0 10px;">Not counted as your spending. Tap the status to move it forward.</div>
     <div class="card" id="work-reimb-list"></div>
@@ -1194,7 +1201,7 @@ const fbStore = getFirestore(fbApp);
     $("home-expense-actual").textContent = fmt2(expenseActual) + " / " + fmt(bt.fixed + bt.variable - bt.repaid);
     $("home-savings-actual").textContent = fmt2(savingsActual);
     $("home-leftover").textContent = fmt2(incomeActual - expenseActual - savingsActual);
-    const pending = reviewQueue().length;
+    const pending = reviewGroups().length;
     $("home-review-card").style.display = pending ? "" : "none";
     $("home-review-count").textContent = pending + " to review";
     renderNumbers();
@@ -2157,6 +2164,28 @@ const fbStore = getFirestore(fbApp);
     return out.sort((a,b) => a.t.date.localeCompare(b.t.date) || a.t.id.localeCompare(b.t.id));
   }
 
+  // One bank payment recorded as several entries is reviewed as one card, like the statement.
+  function splitKey(t) {
+    const m = /^(.*?) \(your \$[\d,.]+ share of \$([\d,.]+)\)$/.exec(t.bankText || "");
+    const note = t.orig !== undefined ? t.orig : (t.note || "");
+    const day = t.bankDate || t.date;
+    if (note === "CrossCountry half") return day + "|crosscountry";
+    if (note.startsWith("From Vale H (")) return day + "|valeh";
+    return m ? day + "|" + (t.account||"") + "|" + m[1] + "|" + m[2] : null;
+  }
+  function reviewGroups() {
+    const all = Object.keys(state.transactions).flatMap(key => (state.transactions[key]||[]).map(t => ({ key, t })));
+    const seen = new Set(), groups = [];
+    reviewQueue().forEach(item => {
+      const k = splitKey(item.t);
+      if (!k) { groups.push([item]); return; }
+      if (seen.has(k)) return;
+      seen.add(k);
+      groups.push(all.filter(x => splitKey(x.t) === k).sort((a,b) => a.t.id.localeCompare(b.t.id)));
+    });
+    return groups;
+  }
+
   function remember(t) {
     const k = merchantKey(t);
     if (!k) return;
@@ -2170,7 +2199,7 @@ const fbStore = getFirestore(fbApp);
   }
 
   function renderReview() {
-    const q = reviewQueue();
+    const q = reviewGroups();
     const card = $("review-card");
     card.style.transform = "";
     $("review-progress").textContent = q.length ? q.length + " left" : "";
@@ -2178,8 +2207,22 @@ const fbStore = getFirestore(fbApp);
     ["review-ok","review-change","review-reimb","review-airbnb"].forEach(id => $(id).disabled = !q.length);
     $("review-undo").disabled = !undoStack.length;
     if (!q.length) { card.innerHTML = '<div class="empty-state">All caught up.</div>'; return; }
-    const t = q[0].t;
-    const d = new Date(t.date + "T00:00:00").toLocaleDateString(undefined, { month:'short', day:'numeric', year:'numeric' });
+    const parts = q[0].map(x => x.t), t = parts[0], split = parts.length > 1;
+    ["review-reimb","review-airbnb"].forEach(id => $(id).disabled = split);
+    const d = new Date((t.bankDate || t.date) + "T00:00:00").toLocaleDateString(undefined, { month:'short', day:'numeric', year:'numeric' });
+    if (split) {
+      const bank = (t.bankText || "").replace(/ \(your \$[\d,.]+ share of \$[\d,.]+\)$/, "");
+      const title = t.note === "CrossCountry half" ? "CrossCountry mortgage" : (t.note || "").replace(/ \(.*\)$/, "");
+      const oneType = parts.every(p => p.type === t.type);
+      card.innerHTML = `
+        <div class="card-label">${d} · ${oneType ? TYPE_LABEL[t.type] : "Money received"}</div>
+        <div class="big-number">${fmt2(sumAmt(parts))}</div>
+        <div style="font-size:14px; color:var(--text-dim);">${esc(title)}</div>
+        ${sourceHtml({ account:t.account, bankText:bank })}
+        <div style="font-size:12px; color:var(--text-dim); margin:16px 0 4px;">Recorded in ${parts.length} parts</div>
+        ${parts.map(p => `<div class="row" style="font-size:14px; padding:4px 0; text-align:left; gap:10px;">
+          <span>${esc(p.category)}<span style="color:var(--text-dim);"> · ${p.biz ? BIZ[p.biz] : "Personal"}</span></span><strong>${fmt2(p.amount)}</strong></div>`).join("")}`;
+    } else
     card.innerHTML = `
       <div class="card-label">${d} · ${TYPE_LABEL[t.type]}</div>
       <div class="big-number">${fmt2(t.amount)}</div>
@@ -2187,8 +2230,8 @@ const fbStore = getFirestore(fbApp);
       ${sourceHtml(t)}
       <div style="font-size:19px; font-weight:600; margin-top:16px;">${esc(t.category)}</div>
       <div class="sub-line">${t.biz ? BIZ[t.biz] : "Personal"}${t.reimb ? " · Work reimbursable" : ""}</div>`;
-    $("review-reimb").classList.toggle("active", !!t.reimb);
-    $("review-airbnb").classList.toggle("active", t.biz === "delma_air");
+    $("review-reimb").classList.toggle("active", !split && !!t.reimb);
+    $("review-airbnb").classList.toggle("active", !split && t.biz === "delma_air");
   }
 
   async function reviewSave() {
@@ -2199,30 +2242,36 @@ const fbStore = getFirestore(fbApp);
   function pushUndo(key, t) { undoStack.push({ key, before: { ...t } }); }
 
   function reviewAccept() {
-    const q = reviewQueue(); if (!q.length) return;
-    const { key, t } = q[0];
-    pushUndo(key, t);
-    t.reviewed = true; remember(t);
+    const q = reviewGroups(); if (!q.length) return;
+    undoStack.push({ items: q[0].map(({key,t}) => ({ key, before: { ...t } })) });
+    q[0].forEach(({t}) => { t.reviewed = true; remember(t); });
     reviewSave();
   }
-  function reviewEdit() {
-    const q = reviewQueue(); if (!q.length) return;
-    const { key, t } = q[0];
+  function editPart(key, t) {
     const before = { ...t };
-    renderReview();
     openEditTx(t, key, (updated) => { undoStack.push({ key: monthKey(updated.date), before }); renderReview(); });
+  }
+  function reviewEdit() {
+    const q = reviewGroups(); if (!q.length) return;
+    renderReview();
+    if (q[0].length === 1) { editPart(q[0][0].key, q[0][0].t); return; }
+    openModal("Which part do you want to change?", q[0].map(({t}, i) =>
+      `<button class="btn btn-secondary" data-part="${i}">${fmt2(t.amount)} · ${esc(t.category)}${t.biz ? " · " + BIZ[t.biz] : ""}</button>`).join(""));
+    document.querySelectorAll("[data-part]").forEach(b => b.addEventListener("click", () => { const x = q[0][Number(b.dataset.part)]; editPart(x.key, x.t); }));
   }
   $("review-ok").addEventListener("click", reviewAccept);
   $("review-change").addEventListener("click", reviewEdit);
   $("review-reimb").addEventListener("click", () => {
-    const q = reviewQueue(); if (!q.length) return;
+    const g = reviewGroups(); if (!g.length || g[0].length > 1) return;
+    const q = g[0];
     const { key, t } = q[0]; if (t.type !== "expense") return;
     pushUndo(key, t);
     t.reimb = t.reimb ? "" : "submit"; if (t.reimb) t.biz = "";
     reviewSave();
   });
   $("review-airbnb").addEventListener("click", () => {
-    const q = reviewQueue(); if (!q.length) return;
+    const g = reviewGroups(); if (!g.length || g[0].length > 1) return;
+    const q = g[0];
     const { key, t } = q[0];
     pushUndo(key, t);
     if (t.biz === "delma_air") { t.biz = ""; t.category = "Other"; }
@@ -2231,7 +2280,7 @@ const fbStore = getFirestore(fbApp);
   });
   $("review-undo").addEventListener("click", () => {
     const u = undoStack.pop(); if (!u) return;
-    moveTx(u.key, u.before);
+    (u.items || [u]).forEach(x => moveTx(x.key, x.before));
     reviewSave();
   });
   (function wireSwipe() {
@@ -2251,7 +2300,45 @@ const fbStore = getFirestore(fbApp);
 
   // ---------- Business ----------
   let bizMonth = shiftMonth(monthKey(), new Date().getDate() <= 10 ? -1 : 0);
+  function businessCsv(biz, year) {
+    const rows = Object.values(state.transactions).flatMap(l => l || [])
+      .filter(t => t.biz === biz && t.date.startsWith(year) && t.type !== "transfer")
+      .sort((a,b) => a.date.localeCompare(b.date));
+    // Quote every cell, and stop text that starts like a formula from running in a spreadsheet.
+    const cell = (v) => { let x = String(v == null ? "" : v); if (/^[=+\-@]/.test(x) && isNaN(Number(x))) x = "'" + x; return '"' + x.replace(/"/g,'""') + '"'; };
+    const signed = (t) => (t.type === "expense" ? -1 : 1) * Number(t.amount);
+    const lines = [["Date","Type","Category","Description","Amount","Account","Bank description"]]
+      .concat(rows.map(t => [t.date, TYPE_LABEL[t.type], t.category, t.note || "", signed(t).toFixed(2), t.account || "", t.bankText || ""]));
+    return { count: rows.length, text: "\uFEFF" + lines.map(r => r.map(cell).join(",")).join("\r\n") };
+  }
+
+  async function saveCsv(biz) {
+    const year = $("export-year").value, { count, text } = businessCsv(biz, year);
+    if (!count) { $("biz-export-status").textContent = "Nothing logged for " + BIZ[biz] + " in " + year + "."; return; }
+    const name = BIZ[biz].replace(/[^A-Za-z0-9]+/g, "-") + "-" + year + ".csv";
+    const file = new File([text], name, { type:"text/csv" });
+    $("biz-export-status").textContent = count + " transactions in " + name;
+    // Phones get the share sheet (Save to Files); computers download.
+    if (matchMedia("(pointer: coarse)").matches && navigator.canShare && navigator.canShare({ files:[file] })) {
+      try { await navigator.share({ files:[file] }); return; } catch (e) { if (e.name === "AbortError") return; }
+    }
+    const url = URL.createObjectURL(file), a = document.createElement("a");
+    a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function renderExport() {
+    const select = $("export-year"), chosen = select.value;
+    const years = [...new Set(Object.values(state.transactions).flatMap(l => l || []).filter(t => t.biz).map(t => t.date.slice(0,4)))].sort().reverse();
+    if (!years.length) years.push(String(new Date().getFullYear()));
+    select.innerHTML = years.map(y => `<option ${y===chosen?'selected':''}>${y}</option>`).join("");
+    const box = $("biz-export-buttons");
+    box.innerHTML = Object.entries(BIZ).map(([k,n]) => `<button class="btn btn-secondary" data-export="${k}">⬇ ${n}</button>`).join("");
+    box.querySelectorAll("[data-export]").forEach(b => b.addEventListener("click", () => saveCsv(b.dataset.export)));
+  }
+
   function renderBusiness() {
+    renderExport();
     const [y,m] = bizMonth.split("-").map(Number);
     $("biz-month-label").textContent = new Date(y, m-1, 1).toLocaleDateString(undefined, {month:'long', year:'numeric'});
     const tx = state.transactions[bizMonth] || [];
@@ -2704,13 +2791,14 @@ const fbStore = getFirestore(fbApp);
     const types = Object.keys(TYPE_LABEL);
     const existing = {};
     // Match on date, amount and note so edited categories don't come back as duplicates.
-    const sigOf = (t) => [t.date, Number(t.amount).toFixed(2), t.orig !== undefined ? t.orig : (t.note || "")].join("|");
+    const sigOf = (t) => [t.bankDate || t.date, Number(t.amount).toFixed(2), t.orig !== undefined ? t.orig : (t.note || "")].join("|");
     Object.values(state.transactions).forEach(list => (list||[]).forEach(t => {
       const sig = sigOf(t); existing[sig] = (existing[sig]||0) + 1;
     }));
     const rules = state.budget.merchantRules || {};
     const bad = [];
-    let added = 0, skipped = 0, detailed = 0;
+    let added = 0, skipped = 0, detailed = 0, matched = 0;
+    const incoming = [];
     const details = [];
     text.split("\n").map(l=>l.trim()).filter(Boolean).forEach(line => {
       // SOURCE|date|amount|note|account|bank text  adds where an existing transaction came from.
@@ -2727,7 +2815,28 @@ const fbStore = getFirestore(fbApp);
       if (rule && rule.type === t.type) { t.category = rule.category; t.biz = rule.biz; }
       const src = (state.reimbSources.items||[]).find(s => (type==="reimbursement"||type==="payback") && note.toLowerCase().startsWith(("From " + s.name).toLowerCase()) && s.budgetCategory === category);
       if (src) t.sourceId = src.id;
-      const key = monthKey(date);
+      incoming.push(t);
+    });
+    // Entries you typed in yourself have no bank wording (orig). The bank line joins them instead of duplicating.
+    const family = (type) => type === "payback" ? "reimbursement" : type;
+    const byHand = Object.values(state.transactions).flatMap(l => l || []).filter(t => t.orig === undefined);
+    const days = (a, b) => Math.abs(new Date(a+"T00:00:00") - new Date(b+"T00:00:00")) / 864e5;
+    const pending = new Set(incoming), used = new Set();
+    [0, 4].forEach(window_ => incoming.forEach(t => {
+      if (!pending.has(t)) return;
+      const hit = byHand.filter(x => !used.has(x) && family(x.type) === family(t.type) && Math.abs(x.amount - t.amount) < 0.005 && days(x.date, t.date) <= window_ && (!x.sourceId || x.sourceId === t.sourceId))
+        .sort((a,b) => days(a.date, t.date) - days(b.date, t.date))[0];
+      if (!hit) return;
+      used.add(hit); pending.delete(t); matched += 1;
+      hit.orig = t.orig;
+      hit.bankDate = t.date;
+      if (!hit.biz && t.biz) hit.biz = t.biz;
+      if (!hit.note) hit.note = t.note;
+      if (t.account) hit.account = t.account;
+      if (t.bankText) hit.bankText = t.bankText;
+    }));
+    pending.forEach(t => {
+      const key = monthKey(t.date);
       if (!Array.isArray(state.transactions[key])) state.transactions[key] = [];
       state.transactions[key].push(t);
       added += 1;
@@ -2742,9 +2851,10 @@ const fbStore = getFirestore(fbApp);
       if (!t) return;
       seen.add(t); t.account = account; t.bankText = bank; detailed += 1;
     });
-    if ((added || detailed) && !(await saveDocFS("transactions", state.transactions))) return "Could not save. Check your connection and try again after reloading.";
-    let msg = details.length && !added && !skipped ? "" : "Added " + added + ". Skipped " + skipped + " already logged.";
+    if ((added || detailed || matched) && !(await saveDocFS("transactions", state.transactions))) return "Could not save. Check your connection and try again after reloading.";
+    let msg = details.length && !added && !skipped && !matched ? "" : "Added " + added + ". Skipped " + skipped + " already logged.";
     await syncLoans();
+    if (matched) msg += "\nMatched " + matched + " you had already entered (not duplicated).";
     if (details.length) msg += (msg ? "\n" : "") + "Added source details to " + detailed + " of " + details.length + " transactions.";
     if (bad.length) msg += "\nCould not read:\n" + bad.join("\n");
     return msg;
