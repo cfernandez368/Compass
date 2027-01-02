@@ -81,7 +81,7 @@
   input, select { font-family: inherit; }
 
   .app-header {
-    padding: max(22px, env(safe-area-inset-top)) 20px 14px;
+    padding: calc(env(safe-area-inset-top) + 20px) calc(env(safe-area-inset-right) + 24px) 14px calc(env(safe-area-inset-left) + 24px);
     display: flex; justify-content: space-between; align-items: flex-start;
   }
   .app-header .date { font-size: 13px; color: var(--text-faint); letter-spacing: .01em; margin-bottom: 2px; }
@@ -92,7 +92,7 @@
     font-size: 16px; color: var(--text-dim);
   }
 
-  main { padding: 4px 16px 24px; max-width: 560px; margin: 0 auto; }
+  main { padding: 4px calc(env(safe-area-inset-right) + 20px) 24px calc(env(safe-area-inset-left) + 20px); max-width: 560px; margin: 0 auto; }
   .view { display: none; }
   .view.active { display: block; animation: fadeIn .25s ease; }
   @keyframes fadeIn { from { opacity: 0; transform: translateY(4px);} to { opacity:1; transform:none; } }
@@ -233,6 +233,18 @@
     border: 4px solid var(--surface);
   }
 
+  button:active { transform: scale(.95); filter: brightness(1.2); }
+  button.busy { opacity: .55; cursor: wait; }
+  button.saved, button.btn.saved { background: var(--teal); color: #fff; }
+  .toast {
+    position: fixed; left: 50%; top: calc(env(safe-area-inset-top) + 12px); transform: translateX(-50%);
+    z-index: 60; padding: 9px 18px; border-radius: 20px; font-size: 14px; font-weight: 600; white-space: nowrap;
+    background: var(--surface-3); color: var(--text); box-shadow: 0 4px 14px rgba(0,0,0,.25); display: none;
+  }
+  .toast.show { display: block; }
+  .toast.ok { background: var(--teal); color: #fff; }
+  .toast.bad { background: var(--coral); color: #fff; }
+
   .icon-btn { background: none; border: none; color: var(--text-faint); font-size: 16px; padding: 4px 6px; }
 
   .modal-backdrop {
@@ -340,6 +352,7 @@
   </div>
 </div>
 
+<div class="toast" id="toast" role="status"></div>
 <div id="app-root" style="display:none;">
 
 <div class="app-header">
@@ -457,6 +470,7 @@
             <span id="home-reimb-outstanding" style="font-weight:700; color:var(--coral);">—</span>
           </div>
         </div>
+        <button class="btn btn-secondary" id="open-paid-btn" style="margin-bottom:8px;">Who's paid, month by month ›</button>
         <button class="btn btn-ghost btn-small" id="add-reimb-source-btn">+ Add recurring reimbursement</button>
       </div>
     </div>
@@ -642,6 +656,13 @@
   </section>
 
   <!-- CARDS -->
+  <section class="view" id="view-paid">
+    <h2 class="section-title">Who's paid</h2>
+    <div class="card"><div class="row"><span style="font-size:13.5px;color:var(--text-dim);">Owed from past months</span><span id="paid-total" style="font-weight:700; font-size:20px; color:var(--coral);"></span></div></div>
+    <div style="font-size:12px; color:var(--text-dim); margin:0 0 12px;">Green: paid. Red: still owed. Gold: due this month. Gray: not tracked. Tap any month to change it, or a name to change the usual amount.</div>
+    <div id="paid-list"></div>
+  </section>
+
   <section class="view" id="view-cards">
     <h2 class="section-title" style="margin-top:8px;">Credit card value</h2>
     <div style="font-size:13px; color:var(--text-dim); margin-bottom:14px;">Track whether each card's annual fee actually pays for itself, based on the credits, refunds, and perks you log against it.</div>
@@ -848,13 +869,39 @@ const fbStore = getFirestore(fbApp);
     } catch(e) { console.error(e); return JSON.parse(JSON.stringify(fallback)); }
   }
 
+  // Feedback for every save: a message at the top, and the tapped button is locked until it finishes.
+  let lastButton = null, savesPending = 0, saveFailed = false, toastTimer = null;
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (b && b.classList.contains("busy")) { e.stopImmediatePropagation(); e.preventDefault(); return; }
+    lastButton = b;
+  }, true);
+  function toast(text, kind) {
+    const el = $("toast");
+    clearTimeout(toastTimer);
+    el.textContent = text;
+    el.className = "toast show" + (kind ? " " + kind : "");
+    if (kind) toastTimer = setTimeout(() => el.classList.remove("show"), kind === "bad" ? 5000 : 1800);
+  }
+
   async function saveDocFS(name, data) {
     if (!currentUser) return;
+    // Review buttons stay unlocked so you can keep swiping.
+    const button = lastButton && !/^review-/.test(lastButton.id) ? lastButton : null;
+    if (!savesPending++) saveFailed = false;
+    if (button) { button.classList.remove("saved"); button.classList.add("busy"); }
+    toast("Saving…");
+    let ok = true;
     try {
       const ref = doc(fbStore, "users", currentUser.uid, "app", name);
       await setDoc(ref, data);
-      return true;
-    } catch(e) { console.error(e); return false; }
+    } catch(e) { console.error(e); ok = false; saveFailed = true; }
+    if (button) {
+      button.classList.remove("busy");
+      if (ok) { button.classList.add("saved"); setTimeout(() => button.classList.remove("saved"), 1500); }
+    }
+    if (!--savesPending) toast(saveFailed ? "Couldn't save. Check your connection." : "Saved ✓", saveFailed ? "bad" : "ok");
+    return ok;
   }
 
   async function loadAll() {
@@ -951,6 +998,7 @@ const fbStore = getFirestore(fbApp);
     if (name === "goal") renderGoal();
     if (name === "history") renderHistory();
     if (name === "cards") renderCards();
+    if (name === "paid") renderPaid();
     if (name === "review") renderReview();
     if (name === "business") renderBusiness();
     if (name === "add") renderAdd();
@@ -1146,8 +1194,9 @@ const fbStore = getFirestore(fbApp);
     }
     let outstanding = 0;
     sources.forEach(src => {
-      const received = reimbTx.find(t => t.sourceId === src.id);
-      if (!received) outstanding += Number(src.amount)||0;
+      const mark = (((state.reimbSources.months||{})[homeMonth]||{})[src.id]||{}).mark;
+      const received = mark === "paid" || (mark !== "owed" && reimbTx.find(t => t.sourceId === src.id));
+      if (!received && mark !== "skip") outstanding += Number(src.amount)||0;
       const row = document.createElement("div");
       row.className = "reimb-row";
       row.innerHTML = `
@@ -1159,7 +1208,10 @@ const fbStore = getFirestore(fbApp);
         <div class="reimb-amt">${fmt(src.amount)}</div>
         <button class="icon-btn" title="Remove">✕</button>
       `;
-      row.querySelector(".checkbox").addEventListener("click", () => toggleReimb(src));
+      row.querySelector(".checkbox").addEventListener("click", async () => {
+        if (mark === "paid" || mark === "owed") { await setPaidEntry(src, homeMonth, { mark:null }); renderHome(); }
+        else toggleReimb(src);
+      });
       row.querySelector(".reimb-info").addEventListener("click", () => openEditReimbSource(src));
       row.querySelector("button").addEventListener("click", async () => {
         state.reimbSources.items = state.reimbSources.items.filter(s=>s.id!==src.id);
@@ -1170,6 +1222,100 @@ const fbStore = getFirestore(fbApp);
     });
     $("home-reimb-outstanding").textContent = fmt(outstanding);
   }
+
+  // ---------- Who's paid ----------
+  // Months before this are gray unless there is a payment or a manual mark.
+  const PAID_START = "2026-12";
+  const monthName = (key, opts) => new Date(key + "-01T00:00:00").toLocaleDateString(undefined, opts || { month:'short' });
+
+  function paidStatus(src, month) {
+    const entry = ((state.reimbSources.months||{})[month]||{})[src.id] || {};
+    const due = entry.due !== undefined ? entry.due : (Number(src.amount)||0);
+    const got = (state.transactions[month]||[]).filter(t => (t.type==="reimbursement"||t.type==="payback") && t.sourceId===src.id).reduce((a,t)=>a+Number(t.amount),0);
+    let kind;
+    if (entry.mark === "skip") kind = "none";
+    else if (entry.mark === "paid" || (got > 0 && got >= due - 1)) kind = "paid";
+    else if (!got && entry.mark !== "owed" && entry.due === undefined && month < PAID_START) kind = "none";
+    else kind = month >= monthKey() ? "due" : "owed";
+    const left = (kind==="owed"||kind==="due") ? Math.max(0, Math.round((due-got)*100)/100) : 0;
+    return { due, got, kind, left, mark: entry.mark };
+  }
+
+  async function setPaidEntry(src, month, changes) {
+    const all = state.reimbSources.months = state.reimbSources.months || {};
+    const m = all[month] = all[month] || {};
+    const entry = m[src.id] = Object.assign(m[src.id] || {}, changes);
+    Object.keys(entry).forEach(k => { if (entry[k] === null) delete entry[k]; });
+    await saveDocFS("reimbursement_sources", state.reimbSources);
+  }
+
+  function renderPaid() {
+    const list = $("paid-list");
+    list.innerHTML = "";
+    const now = monthKey();
+    const months = [-5,-4,-3,-2,-1,0].map(n => shiftMonth(now, n));
+    const colors = { paid:"var(--teal)", owed:"var(--coral)", due:"var(--gold, #b9822e)", none:"var(--border)" };
+    let total = 0;
+    (state.reimbSources.items||[]).forEach(src => {
+      // Totals look back to the start of tracking, even past the six months shown.
+      let owed = 0;
+      const earlier = Object.keys(state.reimbSources.months||{}).filter(m => m < PAID_START);
+      const counted = new Set(earlier);
+      for (let m = PAID_START; m < now; m = shiftMonth(m, 1)) counted.add(m);
+      counted.forEach(m => { const st = paidStatus(src, m); if (st.kind==="owed") owed += st.left; });
+      total += owed;
+      const card = document.createElement("div");
+      card.className = "card";
+      card.innerHTML = `
+        <div class="row" style="align-items:flex-start;">
+          <div class="reimb-info" style="cursor:pointer;">
+            <div class="reimb-name">${esc(src.name)}</div>
+            <div class="reimb-desc">${esc(src.desc||"")} · usually ${fmt2(src.amount)}</div>
+          </div>
+          <div style="font-weight:700; color:${owed ? 'var(--coral)' : 'var(--teal)'};">${owed ? "Owes " + fmt2(owed) : "Up to date"}</div>
+        </div>
+        <div style="display:grid; grid-template-columns:repeat(6,1fr); gap:5px; margin-top:10px;">
+          ${months.map(m => {
+            const st = paidStatus(src, m);
+            const label = st.kind==="paid" ? "✓" : st.kind==="none" ? "–" : "$" + Math.round(st.left);
+            return `<button data-month="${m}" style="border:0; border-radius:8px; padding:6px 0; cursor:pointer; font:inherit; background:${colors[st.kind]}; color:${st.kind==='none'?'var(--text-dim)':'#fff'};">
+              <div style="font-size:10px;">${monthName(m)}</div><div style="font-size:13px; font-weight:700;">${label}</div></button>`;
+          }).join("")}
+        </div>`;
+      card.querySelector(".reimb-info").addEventListener("click", () => openEditReimbSource(src));
+      card.querySelectorAll("[data-month]").forEach(b => b.addEventListener("click", () => openPaidCell(src, b.dataset.month)));
+      list.appendChild(card);
+    });
+    if (!list.children.length) list.innerHTML = '<div class="empty-state">Add a recurring reimbursement on Home first.</div>';
+    $("paid-total").textContent = fmt2(total);
+  }
+
+  function openPaidCell(src, month) {
+    const st = paidStatus(src, month);
+    openModal(esc(src.name) + " · " + monthName(month, { month:'long', year:'numeric' }), `
+      <div style="font-size:13.5px; margin-bottom:10px;">Payments logged: <strong>${fmt2(st.got)}</strong></div>
+      <div class="field-label" style="margin-top:0;">Amount due this month</div>
+      <input type="number" step="0.01" class="text-input" id="paid-due" value="${st.due}">
+      <button class="btn btn-primary" id="paid-yes">Mark paid</button>
+      <button class="btn btn-secondary" id="paid-no">Mark not paid</button>
+      <button class="btn btn-secondary" id="paid-save">Just save the amount</button>
+      <button class="btn btn-ghost" id="paid-skip">Nothing due this month</button>
+    `);
+    const save = async (mark) => {
+      const due = parseFloat($("paid-due").value);
+      const changes = {};
+      if (!isNaN(due) && due !== st.due) changes.due = due;
+      if (mark !== undefined) changes.mark = mark;
+      await setPaidEntry(src, month, changes);
+      closeModal(); renderPaid();
+    };
+    $("paid-yes").addEventListener("click", () => save("paid"));
+    $("paid-no").addEventListener("click", () => save("owed"));
+    $("paid-save").addEventListener("click", () => save(st.mark === "skip" ? null : undefined));
+    $("paid-skip").addEventListener("click", () => save("skip"));
+  }
+
+  $("open-paid-btn").addEventListener("click", () => showView("paid"));
 
   function budgetIncomeOptionsHtml(selected) {
     const cats = (state.budget.income||[]).map(c=>c.name);
@@ -1219,7 +1365,7 @@ const fbStore = getFirestore(fbApp);
       src.amount = parseFloat($("modal-reimb-amount").value)||0;
       src.budgetCategory = $("modal-reimb-budget-cat").value;
       await saveDocFS("reimbursement_sources", state.reimbSources);
-      closeModal(); renderHome();
+      closeModal(); renderHome(); renderPaid();
     });
   }
 
@@ -1794,7 +1940,8 @@ const fbStore = getFirestore(fbApp);
   function openEditTx(t, originalMonth, after) {
     originalMonth = originalMonth || historyMonth;
     openModal("Edit transaction", `
-      <div class="field-label" style="margin-top:0;">Type</div>
+      ${sourceHtml(t)}
+      <div class="field-label">Type</div>
       <select class="text-input" id="edit-tx-type">${Object.entries(TYPE_LABEL).map(([k,v])=>`<option value="${k}" ${k===t.type?"selected":""}>${v}</option>`).join("")}</select>
       <div class="field-label">For</div>
       <select class="text-input" id="edit-tx-biz">${bizOptions(t.biz||"")}</select>
@@ -1850,6 +1997,11 @@ const fbStore = getFirestore(fbApp);
     state.budget.merchantRules[k] = { type: t.type, category: t.category, biz: t.biz || "" };
   }
 
+  function sourceHtml(t) {
+    if (!t.account && !t.bankText) return "";
+    return `<div style="font-size:12px; color:var(--text-dim); margin-top:10px; overflow-wrap:anywhere;">${t.account ? "From <strong>" + esc(t.account) + "</strong>" : ""}${t.bankText ? "<br>" + esc(t.bankText) : ""}</div>`;
+  }
+
   function renderReview() {
     const q = reviewQueue();
     const card = $("review-card");
@@ -1865,6 +2017,7 @@ const fbStore = getFirestore(fbApp);
       <div class="card-label">${d} · ${TYPE_LABEL[t.type]}</div>
       <div class="big-number">${fmt2(t.amount)}</div>
       <div style="font-size:14px; color:var(--text-dim);">${esc(t.note||"")}</div>
+      ${sourceHtml(t)}
       <div style="font-size:19px; font-weight:600; margin-top:16px;">${esc(t.category)}</div>
       <div class="sub-line">${t.biz ? BIZ[t.biz] : "Personal"}${t.reimb ? " · Work reimbursable" : ""}</div>`;
     $("review-reimb").classList.toggle("active", !!t.reimb);
@@ -1872,9 +2025,9 @@ const fbStore = getFirestore(fbApp);
   }
 
   async function reviewSave() {
+    renderReview();
     await saveDocFS("transactions", state.transactions);
     await saveDocFS("budget", state.budget);
-    renderReview();
   }
   function pushUndo(key, t) { undoStack.push({ key, before: { ...t } }); }
 
@@ -2131,6 +2284,7 @@ const fbStore = getFirestore(fbApp);
     return candidate;
   }
 
+  let openPastCard = null;
   function renderCards() {
     const container = $("cards-list");
     container.innerHTML = "";
@@ -2150,6 +2304,31 @@ const fbStore = getFirestore(fbApp);
         });
       const captured = entries.reduce((s,e)=>s+Number(e.amount||0),0);
       const fee = Number(card.annualFee)||0;
+      // Earlier card years, newest first, so nothing disappears at renewal.
+      const past = {};
+      (state.cardBenefits.entries||[]).filter(e => e.cardId === card.id && e.date < cycleStartStr)
+        .sort((a,b) => b.date.localeCompare(a.date))
+        .forEach(e => {
+          const y = Number(e.date.slice(0,4));
+          const start = y + "-" + String(card.renewalMonth||1).padStart(2,"0") + "-" + String(card.renewalDay||1).padStart(2,"0");
+          const key = e.date >= start ? y : y - 1;
+          (past[key] = past[key] || []).push(e);
+        });
+      const mon = MONTH_NAMES[(card.renewalMonth||1)-1].slice(0,3);
+      const pastHtml = Object.keys(past).sort((a,b)=>b-a).map(y => {
+        const total = past[y].reduce((s,e)=>s+Number(e.amount||0),0);
+        return `
+          <details style="margin-top:12px;" ${openPastCard===card.id?'open':''}>
+            <summary style="cursor:pointer; font-size:13px;">Year from ${mon} ${y}: ${fmt2(total)} captured, ${fmt2(total-fee)} after fee</summary>
+            ${past[y].map(e => `
+              <div class="tx-row">
+                <div class="tx-date">${new Date(e.date+"T00:00:00").toLocaleDateString(undefined,{month:'short',day:'numeric'})}</div>
+                <div class="tx-info"><div class="tx-cat">${esc(e.description)}</div>${e.note ? `<div class="tx-note">${esc(e.note)}</div>` : ""}</div>
+                <div class="tx-amt pos">+${fmt2(e.amount)}</div>
+                <button class="icon-btn" data-entry-id="${e.id}" title="Delete">✕</button>
+              </div>`).join("")}
+          </details>`;
+      }).join("");
       const net = captured - fee;
 
       const wrap = document.createElement("div");
@@ -2178,6 +2357,7 @@ const fbStore = getFirestore(fbApp);
         <div class="sub-line">${fmt(captured)} captured − ${fmt(fee)} fee · renews ${MONTH_NAMES[(card.renewalMonth||1)-1]} ${card.renewalDay||1}</div>
         <button class="btn btn-secondary btn-small" data-log-card="${card.id}" style="margin-top:12px;">Log a benefit</button>
         <div style="margin-top:10px;">${entriesHtml}</div>
+        ${pastHtml}
       `;
 
       wrap.querySelector(".card-label").addEventListener("click", () => openEditCard(card));
@@ -2262,6 +2442,7 @@ const fbStore = getFirestore(fbApp);
       <input type="date" class="text-input" id="benefit-date" value="${todayISO()}">
       <div class="field-label">Note (optional)</div>
       <input type="text" class="text-input" id="benefit-note" placeholder="">
+      <div id="benefit-error" style="color:var(--coral); font-size:13px; margin-bottom:8px;"></div>
       <button class="btn btn-primary" id="benefit-save">Save</button>
     `);
     $("benefit-save").addEventListener("click", async () => {
@@ -2269,9 +2450,10 @@ const fbStore = getFirestore(fbApp);
       const amount = parseFloat($("benefit-amount").value)||0;
       const date = $("benefit-date").value || todayISO();
       const note = $("benefit-note").value;
-      if (!description || amount <= 0) return;
+      if (!description || amount <= 0) { $("benefit-error").textContent = "Add a description and an amount above 0."; return; }
       state.cardBenefits.entries.push({ id:uid(), cardId:card.id, description, amount, date, note, createdAt: Date.now() });
-      await saveDocFS("card_benefits", state.cardBenefits);
+      if (!(await saveDocFS("card_benefits", state.cardBenefits))) { state.cardBenefits.entries.pop(); $("benefit-error").textContent = "Couldn't save. Check your connection and try again."; return; }
+      openPastCard = card.id;
       closeModal(); renderCards();
     });
   }
@@ -2361,12 +2543,17 @@ const fbStore = getFirestore(fbApp);
     }));
     const rules = state.budget.merchantRules || {};
     const bad = [];
-    let added = 0, skipped = 0;
+    let added = 0, skipped = 0, detailed = 0;
+    const details = [];
     text.split("\n").map(l=>l.trim()).filter(Boolean).forEach(line => {
-      const [date, type, category, amountStr, note = "", biz = "", reimb = ""] = line.split("|").map(clean);
+      // SOURCE|date|amount|note|account|bank text  adds where an existing transaction came from.
+      if (line.startsWith("SOURCE|")) { details.push(line); return; }
+      const [date, type, category, amountStr, note = "", biz = "", reimb = "", src_ = "", bank = ""] = line.split("|").map(clean);
       const amount = parseMoney(amountStr);
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !types.includes(type) || !category || !(amount > 0) || (biz && !BIZ[biz]) || (reimb && !REIMB_LABEL[reimb])) { bad.push(line); return; }
       const t = { id:uid(), type, category, sourceId:null, amount, date, note, orig: note, biz, reimb, reviewed:false, createdAt: Date.now() };
+      if (src_) t.account = src_;
+      if (bank) t.bankText = bank;
       const sig = sigOf(t);
       if (existing[sig] > 0) { existing[sig] -= 1; skipped += 1; return; }
       const rule = rules[merchantKey(t)];
@@ -2378,8 +2565,19 @@ const fbStore = getFirestore(fbApp);
       state.transactions[key].push(t);
       added += 1;
     });
-    if (added && !(await saveDocFS("transactions", state.transactions))) return "Could not save. Check your connection and try again after reloading.";
-    let msg = "Added " + added + ". Skipped " + skipped + " already logged.";
+    const seen = new Set();
+    details.forEach(line => {
+      const [, date, amountStr, note = "", account = "", bank = ""] = line.split("|").map(clean);
+      const amount = parseMoney(amountStr);
+      const head = note.slice(0,8).toLowerCase();
+      const same = (state.transactions[monthKey(date||"")]||[]).filter(t => t.date===date && Number(t.amount).toFixed(2)===Number(amount).toFixed(2) && !seen.has(t));
+      const t = same.find(x => (x.orig||x.note||"").toLowerCase().startsWith(head)) || same[0];
+      if (!t) return;
+      seen.add(t); t.account = account; t.bankText = bank; detailed += 1;
+    });
+    if ((added || detailed) && !(await saveDocFS("transactions", state.transactions))) return "Could not save. Check your connection and try again after reloading.";
+    let msg = details.length && !added && !skipped ? "" : "Added " + added + ". Skipped " + skipped + " already logged.";
+    if (details.length) msg += (msg ? "\n" : "") + "Added source details to " + detailed + " of " + details.length + " transactions.";
     if (bad.length) msg += "\nCould not read:\n" + bad.join("\n");
     return msg;
   }
@@ -2419,10 +2617,12 @@ const fbStore = getFirestore(fbApp);
 
   $("import-btn").addEventListener("click", () => {
     openModal("Import", `
-      <div class="field-label" style="margin-top:0;">Transactions (paste the whole block)</div>
+      <div class="field-label" style="margin-top:0;">Upload a file (transactions, balances or both)</div>
+      <input type="file" class="text-input" id="import-file" accept=".txt,.csv,text/plain">
+      <div class="field-label">Or paste transactions</div>
       <textarea class="text-input" id="import-tx-text" rows="6"></textarea>
       <button class="btn btn-primary" id="import-tx-go">Import transactions</button>
-      <div class="field-label">Balances (paste the whole block)</div>
+      <div class="field-label">Or paste balances</div>
       <textarea class="text-input" id="import-nw-text" rows="4"></textarea>
       <button class="btn btn-secondary" id="import-nw-go">Update balances</button>
       <div id="import-result" style="white-space:pre-wrap; font-size:13px; margin-top:12px;"></div>
@@ -2433,6 +2633,26 @@ const fbStore = getFirestore(fbApp);
       $(buttonId).disabled = false;
       const active = document.querySelector(".view.active").id.replace("view-","");
       showView(active);
+    });
+    $("import-file").addEventListener("change", async (e) => {
+      const input = e.target, file = input.files[0];
+      if (!file) return;
+      input.disabled = true;
+      $("import-result").textContent = "Importing…";
+      try {
+        const lines = (await file.text()).replace(/^\uFEFF/, "").split(/\r?\n/).map(l=>l.trim()).filter(Boolean);
+        const isTx = (l) => /^(\d{4}-\d{2}-\d{2}|SOURCE)\|/.test(l);
+        const tx = lines.filter(isTx), nw = lines.filter(l => !isTx(l));
+        const out = [];
+        if (tx.length) out.push(await importTransactions(tx.join("\n")));
+        if (nw.length) out.push(await importBalances(nw.join("\n")));
+        $("import-result").textContent = out.join("\n") || "That file is empty.";
+        showView(document.querySelector(".view.active").id.replace("view-",""));
+      } catch (err) {
+        $("import-result").textContent = "Couldn't import that file: " + err.message;
+      }
+      input.value = "";
+      input.disabled = false;
     });
     run("import-tx-go", "import-tx-text", importTransactions);
     run("import-nw-go", "import-nw-text", importBalances);
